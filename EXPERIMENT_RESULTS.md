@@ -1,5 +1,9 @@
-# Experiment results note
+# Experiment results — 28 November 2026
 
-**Automated/code results (28 November 2026):** `npm run typecheck`, `npm run lint`, and `npm run build` passed. `npm test` passed 61/61 tests, including the 16 Razorpay tests, the attendance-machine suites, and the new video-storage and background-job suites. `npm run test:isolation` passed 90/90, including checks for the shared operational tables and ops-token protection. CI runs the isolation command in the `build` job before deployment.
+**Payments:** All 61 local tests passed, including Razorpay webhook and duplicate-delivery coverage. The staging backend is healthy, but no real Razorpay payment or duplicate webhook was sent. Next: configure staging database/payment credentials and run a test-mode payment plus webhook replay.
 
-**Staging and external experiments:** The staging health URL in Terraform state returned `{"status":"running"}` on 28 November, confirming a staging service is live; its deployed revision was not verified. AWS credentials expired during the staging check, and the AWS CLI sign-in flow is waiting for you to complete browser sign-in. GitHub branch protection and the `AWS_ROLE_ARN` repository variable remain unverified. No physical attendance machine was pointed at the receiver, and no real Razorpay payment or staging object-storage upload was performed. The attached project did not include the registrations tracker/portal, so acknowledgement status remains unchecked. Record run dates, evidence, outcomes, and follow-up in `REGISTRATIONS_TRACKER.csv` before marking external experiments complete.
+**Attendance machines:** Local tests passed for raw intake, deduplication, clock offset, and outage replay. The staging simulator completed handshakes, but all punch uploads returned HTTP 500 because staging has no database; no punch was saved. No physical machine details were supplied. Next: provide machine arrival/model details and provision staging database before retrying.
+
+**Video and storage:** Local fake-S3 tests passed for upload, quota refusal, expiry behavior, and storage failure. No real staging upload was possible: staging has no configured object-storage resource. Next: configure staging storage and database, then verify playback expiry and quota refusal with a real video.
+
+The staging deployment succeeded for commit `2acb24fc5a7d271899b25488f6e2c8d995f62c50`; ECS is healthy. See `docs/evidence/` for deployment and simulator outputs.
