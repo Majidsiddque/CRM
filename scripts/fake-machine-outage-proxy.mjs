@@ -1,4 +1,6 @@
+import { Buffer } from 'node:buffer';
 import { createServer } from 'node:http';
+import { URL } from 'node:url';
 
 const [target, portArg] = process.argv.slice(2);
 if (!target) {
@@ -28,10 +30,10 @@ const server = createServer(async (req, res) => {
     }
 
     const body = await readBody(req);
-    const headers = new Headers();
+    const headers = {};
     for (const [name, value] of Object.entries(req.headers)) {
       if (value && !['host', 'connection', 'content-length'].includes(name.toLowerCase())) {
-        headers.set(name, Array.isArray(value) ? value.join(', ') : value);
+        headers[name] = Array.isArray(value) ? value.join(', ') : value;
       }
     }
     const response = await fetch(new URL(path, upstream), {
