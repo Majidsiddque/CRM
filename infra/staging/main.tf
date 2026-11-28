@@ -131,6 +131,16 @@ data "aws_iam_policy_document" "ecs_tasks_assume" {
       type        = "Service"
       identifiers = ["ecs-tasks.amazonaws.com"]
     }
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.me.account_id]
+    }
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:*"]
+    }
   }
 }
 
@@ -281,8 +291,26 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = [aws_ecs_service.backend.id]
   }
   statement {
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:task-definition/${var.name}-db-migrate:*"]
+  }
+  statement {
+    actions   = ["ecs:DescribeTasks"]
+    resources = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:task/${var.name}/*"]
+  }
+  statement {
     actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.task_execution.arn, aws_iam_role.task.arn]
+    resources = [aws_iam_role.task_execution.arn, aws_iam_role.task.arn, aws_iam_role.migrator.arn]
+  }
+  statement {
+    actions = ["secretsmanager:DescribeSecret"]
+    resources = [
+      aws_secretsmanager_secret.database_url.arn,
+      aws_secretsmanager_secret.ops_token.arn,
+      aws_secretsmanager_secret.razorpay_key_id.arn,
+      aws_secretsmanager_secret.razorpay_key_secret.arn,
+      aws_secretsmanager_secret.razorpay_webhook_secret.arn,
+    ]
   }
 }
 

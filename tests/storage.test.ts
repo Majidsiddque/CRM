@@ -13,7 +13,7 @@ let s3: Server;
 let base = '';
 let s3Base = '';
 const objects = new Map<string, Buffer>();
-let rejectNextPut = false;
+let rejectPutAttempts = 0;
 const oldEnv = {
   endpoint: process.env.S3_ENDPOINT,
   bucket: process.env.S3_BUCKET,
@@ -32,8 +32,8 @@ beforeAll(async () => {
       const chunks: Buffer[] = [];
       req.on('data', (chunk: Buffer) => chunks.push(Buffer.from(chunk)));
       req.on('end', () => {
-        if (rejectNextPut) {
-          rejectNextPut = false;
+        if (rejectPutAttempts > 0) {
+          rejectPutAttempts--;
           res.writeHead(503).end('temporarily unavailable');
           return;
         }
@@ -136,7 +136,7 @@ describe('video storage experiment', () => {
   it('does not count an object when storage rejects the upload', async () => {
     const startingUsage = await usedBytes();
     process.env.STORAGE_LIMIT_BYTES = String(startingUsage + 10);
-    rejectNextPut = true;
+    rejectPutAttempts = 10;
     try {
       const response = await fetch(`${base}/api/videos`, {
         method: 'POST', headers: { 'content-type': 'video/mp4', 'x-ops-token': token }, body: new Uint8Array([1, 2, 3]),
@@ -144,6 +144,7 @@ describe('video storage experiment', () => {
       expect(response.status).toBe(500);
       expect(await usedBytes()).toBe(startingUsage);
     } finally {
+      rejectPutAttempts = 0;
       if (oldEnv.limit === undefined) delete process.env.STORAGE_LIMIT_BYTES; else process.env.STORAGE_LIMIT_BYTES = oldEnv.limit;
     }
   });

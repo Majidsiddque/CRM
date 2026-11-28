@@ -1,37 +1,53 @@
-# Staging (AWS, Mumbai `ap-south-1`)
+# Staging infrastructure (ap-southeast-2)
 
-What it creates: ECR image registry, ECS Fargate service (1 small container), application load balancer whose
-health check is `GET /health`, CloudWatch logs (14 days), a GitHub-only deploy role (no stored AWS keys),
-and **budget alerts** (emails at 50 / 80 / 100 % of actual spend and when 100 % is *forecast*).
-No database yet: the empty backend's `/health` does not need one.
+Terraform manages the existing ECS/Fargate service, ALB, ECR, log group and budget, plus a private single-AZ PostgreSQL instance, a private video bucket, scoped IAM roles, and empty Secrets Manager entries for runtime credentials. The database is encrypted, protected from public access and Terraform destruction, and reachable on port 5432 only from the ECS backend security group. The task role can access only `videos/*` in this bucket. No NAT gateway is created. S3 videos expire after 30 days and incomplete multipart uploads are aborted after one day.
 
-## One-time setup
+## Plan review before apply
 
-```bash
+The existing $30 monthly budget is an alert threshold, not a spending cap. RDS adds ongoing charges to the existing ALB/Fargate staging cost. Review the plan and current AWS billing before applying it.
+
+```powershell
 cd infra/staging
-cp terraform.tfvars.example terraform.tfvars     # edit github_repo + budget_emails
 terraform init
-terraform apply
+terraform plan -out=staging.plan
+terraform show staging.plan
 ```
 
-Then in GitHub → Settings → Secrets and variables → Actions → **Variables**, add:
+Stop after `terraform show` and review the exact create/update/destroy counts. The database has `prevent_destroy`; do not remove that guard or replace/destroy existing resources without explicit approval. After plan review and approval:
 
-* `AWS_ROLE_ARN` = output `github_deploy_role_arn`
-* `AWS_REGION` = `ap-south-1` (optional, this is the default)
+```powershell
+terraform apply staging.plan
+terraform output
+```
 
-Push to `main`. The pipeline builds, tests, pushes the image, deploys, waits for a stable service and curls
-`http://<alb>/health`, which must answer `{"status":"running"}`. The URL is the `health_check_url` output.
-Confirm the budget emails by clicking nothing – AWS Budgets emails need no confirmation, but check spam.
+The Terraform state contains infrastructure metadata and must stay out of Git. Secret values are never Terraform inputs or outputs.
 
-## Cost notes
+## Secrets and first deploy
 
-Roughly: ALB ≈ $18–20/month + Fargate 0.25 vCPU ≈ $9/month + small logs/ECR → about $30/month running
-24×7. The default budget is $30 – change `monthly_budget_usd`. Pause staging with `desired_count = 0`
-(the load balancer still bills). `terraform destroy` removes everything.
+RDS creates and manages its administrator password in Secrets Manager. A one-off ECS migration task reads that AWS-managed secret, applies `db/schema.sql`, creates a random password for the existing restricted `app_user`, and writes its URL to `crm-staging/database-url`. It does not run `db/seed.sql`.
 
-## Notes
+After apply, verify the source `.env` has `rzp_test_...` credentials, then from the repo root run:
 
-* HTTP only (no domain/certificate yet). Add an ACM certificate + 443 listener when a domain exists.
-* The first deploy is the first time a real image exists; until then ECS shows failing tasks – expected.
-* Move Terraform state to an S3 bucket before more than one person applies.
-* If the AWS account already has a GitHub OIDC provider, set `create_github_oidc_provider = false`.
+```powershell
+./scripts/sync-staging-secrets.ps1
+```
+
+The script uploads only `OPS_TOKEN` and the three Razorpay TEST-mode values. It ignores AWS keys and `DATABASE_URL`, does not display values, and refuses a non-TEST Razorpay key ID. Do not add `.env` to Git. If any value is absent, set it in Secrets Manager instead of pasting it into chat.
+
+The GitHub deploy role describes only these five secret entries so each deploy can inject their ARNs into the ECS task definition. The ECS execution role reads only the application secrets. The backend task role uses temporary ECS credentials for S3; do not configure static S3 keys.
+
+## Database migrations and deployment
+
+The deploy workflow builds the same image for the backend and migration task, runs the repeatable migration task before updating the service, waits for the service to stabilize, then checks `/health`, `/ready`, and the machine receiver with one simulator punch. Migration preserves the app password after its first initialization. The task definitions retain their roles, env settings and secret references on later image updates.
+
+Repository variables: `AWS_ROLE_ARN` from `terraform output -raw github_deploy_role_arn`; `AWS_REGION=ap-southeast-2`; `STORAGE_LIMIT_BYTES=52428800`; `JOB_MAX_ATTEMPTS=3`. The AWS role uses GitHub OIDC and stores no long-lived AWS keys in GitHub.
+
+`/ready` performs `SELECT 1` and returns 503 if the database cannot be reached. `/health` remains a process-only health check. PostgreSQL 16.16 uses RDS TLS; the image retrieves the official RDS CA bundle during build and verifies the database certificate.
+
+## Operations
+
+The backend starts `startJobWorker` from `src/index.ts`. Failed jobs are inspected and replayed through ops-token-protected routes. Video upload and signed playback require the ops token; S3 requests use the ECS task role and are limited by the 50 MiB application quota. The database tables store the quota counter and experiment records.
+
+After deploy, `scripts/staging-db-report.ps1` runs a one-off container with the app's injected database URL and prints only synthetic attendance, storage, jobs, and optionally one payment row count. For the machine outage test, `scripts/fake-machine-outage-proxy.mjs` returns a one-time HTTP 500 locally and forwards the retry; it avoids stopping the shared staging service.
+
+Pause Fargate with `desired_count = 0` only after reviewing the plan. The ALB, RDS instance, Secrets Manager entries, and S3 bucket continue to incur charges. Deletion protection and `prevent_destroy` protect the database; the bucket is not force-destroyed.

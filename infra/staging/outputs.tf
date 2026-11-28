@@ -15,3 +15,46 @@ output "region" {
 output "ecr_repository" {
   value = aws_ecr_repository.backend.name
 }
+
+output "s3_bucket_name" {
+  value       = aws_s3_bucket.videos.bucket
+  description = "Private staging video bucket; the ECS task role is scoped to videos/*."
+}
+
+output "database_endpoint" {
+  value       = aws_db_instance.staging.address
+  description = "Private RDS endpoint; reachable only from staging ECS security groups."
+}
+
+output "rds_master_secret_arn" {
+  value       = aws_db_instance.staging.master_user_secret[0].secret_arn
+  description = "AWS-managed RDS master secret, used only by the one-off migration task."
+}
+
+output "database_url_secret_arn" {
+  value = aws_secretsmanager_secret.database_url.arn
+}
+
+output "ops_token_secret_arn" {
+  value = aws_secretsmanager_secret.ops_token.arn
+}
+
+output "razorpay_test_secret_arns" {
+  value = {
+    key_id         = aws_secretsmanager_secret.razorpay_key_id.arn
+    key_secret     = aws_secretsmanager_secret.razorpay_key_secret.arn
+    webhook_secret = aws_secretsmanager_secret.razorpay_webhook_secret.arn
+  }
+}
+
+output "migration_task_definition_family" {
+  value = aws_ecs_task_definition.database_migration.family
+}
+
+output "storage_limit_bytes" {
+  value = var.storage_limit_bytes
+}
+
+output "job_max_attempts" {
+  value = var.job_max_attempts
+}
