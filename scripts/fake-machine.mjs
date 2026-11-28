@@ -44,19 +44,20 @@ async function upload(body) {
     body,
   });
   const text = await res.text();
-  if (res.status !== 200) failed = true;
   console.log(`upload: HTTP ${res.status} body=${JSON.stringify(text)}`);
+  return res.status === 200;
 }
 
 const hs = await fetch(`${base}/iclock/cdata?SN=${sn}&options=all&pushver=2.4.1`);
 console.log(`handshake: HTTP ${hs.status}`);
+if (hs.status !== 200) failed = true;
 console.log(`machine clock offset: ${offsetMs / 60_000} min, timezone: ${tz}`);
 
 if (live > 0) {
   for (let i = 0; i < live; i++) {
     const body = line(101, Date.now() + offsetMs) + '\n';
     console.log('live punch:', body.trim().replaceAll('\t', ' '));
-    await upload(body);
+    if (!(await upload(body))) failed = true;
     await sleep(1100); // machine time has 1-second resolution
   }
 } else {
@@ -71,13 +72,17 @@ if (live > 0) {
     body = [101, 102, 103].map((pin, i) => line(pin, now + offsetMs + i * 1000)).join('\n') + '\n';
     console.log('sent:\n' + body.replaceAll('\t', ' '));
   }
-  await upload(body);
+  const firstAccepted = await upload(body);
   if (twice) {
     console.log('sending the exact same upload again...');
-    await upload(body);
-  }
+    const retryAccepted = await upload(body);
+    if (!firstAccepted && retryAccepted) console.log('retry succeeded after the first delivery was rejected');
+    failed ||= !retryAccepted;
+  } else failed ||= !firstAccepted;
 }
 
 const poll = await fetch(`${base}/iclock/getrequest?SN=${sn}`);
-console.log(`getrequest: HTTP ${poll.status} body=${JSON.stringify(await poll.text())}`);
+const pollText = await poll.text();
+console.log(`getrequest: HTTP ${poll.status} body=${JSON.stringify(pollText)}`);
+if (poll.status !== 200) failed = true;
 process.exit(failed ? 1 : 0);

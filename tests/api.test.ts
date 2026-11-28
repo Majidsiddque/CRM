@@ -98,6 +98,16 @@ describe('API and institute data isolation', () => {
     });
   });
 
+  it('should confirm the database is ready', async () => {
+    const response = await fetch(`${BASE_URL}/ready`);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      status: 'running',
+      database: 'available',
+    });
+  });
+
   it('should return 1000 people for Institute A', async () => {
     const response = await fetch(
       `${BASE_URL}/api/people?institute=${instituteA}`,

@@ -100,8 +100,10 @@ jobs:
       id-token: write # lets GitHub prove its identity to AWS (no stored keys)
       contents: read
     env:
-      AWS_REGION: ${{ vars.AWS_REGION || 'ap-south-1' }}
+      AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
       NAME: ${{ vars.STAGING_NAME || 'crm-staging' }}
+      STORAGE_LIMIT_BYTES: ${{ vars.STORAGE_LIMIT_BYTES || '52428800' }}
+      JOB_MAX_ATTEMPTS: ${{ vars.JOB_MAX_ATTEMPTS || '3' }}
 
     steps:
       - name: Checkout code
@@ -126,15 +128,80 @@ jobs:
 
       - name: Register new task definition revision
         run: |
+          ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+          BUCKET="${NAME}-${ACCOUNT_ID}-videos"
+          DATABASE_URL_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/database-url" --query ARN --output text)
+          OPS_TOKEN_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/ops-token" --query ARN --output text)
+          RAZORPAY_KEY_ID_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-id" --query ARN --output text)
+          RAZORPAY_KEY_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-secret" --query ARN --output text)
+          RAZORPAY_WEBHOOK_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-webhook-secret" --query ARN --output text)
           aws ecs describe-task-definition --task-definition "${NAME}-backend" \
             --query taskDefinition > current.json
-          jq --arg img "$IMAGE" '
+          jq --arg img "$IMAGE" --arg bucket "$BUCKET" --arg region "$AWS_REGION" \
+            --arg storage_limit "$STORAGE_LIMIT_BYTES" --arg max_attempts "$JOB_MAX_ATTEMPTS" \
+            --arg database_url_arn "$DATABASE_URL_ARN" --arg ops_token_arn "$OPS_TOKEN_ARN" \
+            --arg razorpay_key_id_arn "$RAZORPAY_KEY_ID_ARN" \
+            --arg razorpay_key_secret_arn "$RAZORPAY_KEY_SECRET_ARN" \
+            --arg razorpay_webhook_secret_arn "$RAZORPAY_WEBHOOK_SECRET_ARN" '
             del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
                 .compatibilities, .registeredAt, .registeredBy)
-            | .containerDefinitions[0].image = $img' current.json > next.json
+            | (.containerDefinitions[0].environment // []) as $oldEnv
+            | (.containerDefinitions[0].secrets // []) as $oldSecrets
+            | .containerDefinitions[0].image = $img
+            | .containerDefinitions[0].environment =
+                ([$oldEnv[] | select(.name != "PORT" and .name != "S3_BUCKET" and .name != "S3_REGION" and .name != "STORAGE_LIMIT_BYTES" and .name != "JOB_MAX_ATTEMPTS" and .name != "RDS_CA_CERT_PATH")] + [
+                  {name:"PORT",value:"3000"},
+                  {name:"S3_BUCKET",value:$bucket},
+                  {name:"S3_REGION",value:$region},
+                  {name:"STORAGE_LIMIT_BYTES",value:$storage_limit},
+                  {name:"JOB_MAX_ATTEMPTS",value:$max_attempts},
+                  {name:"RDS_CA_CERT_PATH",value:"/app/rds-global-bundle.pem"}
+                ])
+            | .containerDefinitions[0].secrets =
+                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "OPS_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET")] + [
+                  {name:"DATABASE_URL",valueFrom:$database_url_arn},
+                  {name:"OPS_TOKEN",valueFrom:$ops_token_arn},
+                  {name:"RAZORPAY_KEY_ID",valueFrom:$razorpay_key_id_arn},
+                  {name:"RAZORPAY_KEY_SECRET",valueFrom:$razorpay_key_secret_arn},
+                  {name:"RAZORPAY_WEBHOOK_SECRET",valueFrom:$razorpay_webhook_secret_arn}
+                ])' current.json > next.json
           ARN=$(aws ecs register-task-definition --cli-input-json file://next.json \
             --query taskDefinition.taskDefinitionArn --output text)
           echo "TASK_DEF_ARN=$ARN" >> "$GITHUB_ENV"
+
+          aws ecs describe-task-definition --task-definition "${NAME}-db-migrate" \
+            --query taskDefinition > migrate-current.json
+          jq --arg img "$IMAGE" '
+            del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                .compatibilities, .registeredAt, .registeredBy)
+            | .containerDefinitions[0].image = $img' migrate-current.json > migrate-next.json
+          aws ecs register-task-definition --cli-input-json file://migrate-next.json \
+            --query taskDefinition.taskDefinitionArn --output text
+
+      - name: Apply repeatable staging schema migration
+        run: |
+          NETWORK=$(aws ecs describe-services --cluster "$NAME" --services "${NAME}-backend" \
+            --query 'services[0].networkConfiguration.awsvpcConfiguration' --output json)
+          SUBNETS=$(echo "$NETWORK" | jq -r '.subnets | join(",")')
+          SECURITY_GROUPS=$(echo "$NETWORK" | jq -r '.securityGroups | join(",")')
+          TASK_ARN=$(aws ecs run-task --cluster "$NAME" --launch-type FARGATE \
+            --task-definition "${NAME}-db-migrate" \
+            --network-configuration "awsvpcConfiguration={subnets=[${SUBNETS}],securityGroups=[${SECURITY_GROUPS}],assignPublicIp=ENABLED}" \
+            --region "$AWS_REGION" --query 'tasks[0].taskArn' --output text)
+          if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
+            echo "Could not start the schema migration task"
+            exit 1
+          fi
+          aws ecs wait tasks-stopped --cluster "$NAME" --tasks "$TASK_ARN" --region "$AWS_REGION"
+          EXIT_CODE=$(aws ecs describe-tasks --cluster "$NAME" --tasks "$TASK_ARN" --region "$AWS_REGION" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          echo "Migration task exit code: $EXIT_CODE"
+          if [ "$EXIT_CODE" != "0" ]; then
+            aws ecs describe-tasks --cluster "$NAME" --tasks "$TASK_ARN" --region "$AWS_REGION" \
+              --query 'tasks[0].{lastStatus:lastStatus,stoppedReason:stoppedReason,containers:containers[*].{name:name,reason:reason,exitCode:exitCode}}' \
+              --output json
+            exit 1
+          fi
 
       - name: Deploy to ECS and wait until stable
         run: |
@@ -150,3 +217,13 @@ jobs:
           curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
             "http://$DNS/health" | tee health.json
           grep -q '"status":"running"' health.json
+
+      - name: Smoke-test database and machine receiving route
+        run: |
+          DNS=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
+            --query 'LoadBalancers[0].DNSName' --output text)
+          ORIGIN="http://$DNS"
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
+            "$ORIGIN/ready" | tee ready.json
+          grep -q '"database":"available"' ready.json
+          node scripts/fake-machine.mjs "$ORIGIN" "CI-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --live=1

@@ -155,6 +155,15 @@ export function createApp(pool: pg.Pool): Express {
 
   app.get('/health', (_req, res) => res.json({ status: 'running' }));
 
+  app.get('/ready', async (_req, res) => {
+    try {
+      await pool.query('select 1');
+      res.json({ status: 'running', database: 'available' });
+    } catch {
+      res.status(503).json({ status: 'unavailable', database: 'unavailable' });
+    }
+  });
+
   // Payment page (checkout look-alike for the Razorpay TEST experiment)
   app.get('/pay', (_req, res) => res.sendFile('pay.html', { root: 'public' }));
 
