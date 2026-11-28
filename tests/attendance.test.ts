@@ -3,13 +3,14 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import pg from 'pg';
+import { getTestDatabaseUrl } from './helpers/testDatabase.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { estimateClockOffset, parseAttlog, reprocessPending } from '../src/attendance.js';
 
 const pool = new pg.Pool({
   connectionString:
-    process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55432/postgres',
+    getTestDatabaseUrl(),
 });
 
 let api: Server;

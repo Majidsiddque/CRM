@@ -3,12 +3,13 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
+import { getTestDatabaseUrl } from './helpers/testDatabase.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { enqueueJob, registerJob, runOneJob } from '../src/jobs.js';
 
 const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55432/postgres',
+  connectionString: getTestDatabaseUrl(),
 });
 let api: Server;
 let base = '';

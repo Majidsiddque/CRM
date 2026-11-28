@@ -1,6 +1,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { getTestDatabaseUrl } from './helpers/testDatabase.js';
 
 const PORT = 3100;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -60,6 +61,11 @@ describe('API and institute data isolation', () => {
       {
         env: {
           ...process.env,
+          // Never inherit a development database: the child gets the validated test DB only.
+          NODE_ENV: 'test',
+          DATABASE_URL: getTestDatabaseUrl(),
+          // The queue worker must not poll the shared jobs table during API tests.
+          JOB_WORKER: 'off',
           PORT: String(PORT),
         },
         stdio: 'ignore',

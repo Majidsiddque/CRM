@@ -30,7 +30,9 @@ jobs:
 
     env:
       PGPASSWORD: pg
-      DATABASE_URL: postgres://app_user:change_me@localhost:5432/postgres
+      DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
+      # Tests refuse to run unless this matches the exact allowlist in tests/helpers/testDatabase.ts.
+      TEST_DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
 
     steps:
       - name: Checkout code
@@ -52,13 +54,17 @@ jobs:
         run: npm run typecheck
 
       - name: Setup database schema
-        run: psql -h localhost -U postgres -d postgres -f db/schema.sql
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE crm_test"
+          psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/schema.sql
 
       - name: Seed test records
-        run: psql -h localhost -U postgres -d postgres -f db/seed.sql
+        run: psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/seed.sql
 
+      # Runs every test file in tests/ (api, razorpay, punches, attendance, storage, jobs,
+      # crm, isolation, experiment-isolation, and the test-database guard unit tests).
       - name: Run application tests
-        run: npm test
+        run: npm run test:all
 
       # REQUIRED STEP: Nandini's data separation tests. If any institute can
       # read, change, delete or add another institute's rows, this fails and
@@ -76,7 +82,9 @@ jobs:
           node scripts/send-test-webhook.mjs
         env:
           RAZORPAY_WEBHOOK_SECRET: test-secret-for-ci
-          DATABASE_URL: postgres://app_user:change_me@localhost:5432/postgres
+          # The smoke test only posts a webhook; it does not need the queue worker.
+          JOB_WORKER: "off"
+          DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
           PORT: "3000"
 
       - name: Build application
