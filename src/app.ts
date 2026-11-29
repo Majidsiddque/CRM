@@ -6,6 +6,8 @@ import { createTestPaymentLink, verifyWebhookSignature } from './razorpay.js';
 import { machineRoutes } from './punches.js';
 import { enqueueJob } from './jobs.js';
 import { videoRoutes } from './storage.js';
+import { asInstitute as runAsInstitute } from './db/tenant.js';
+import { metaWebhookRoutes } from './messaging/webhooks/metaWebhook.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,17 +22,8 @@ interface WebhookPayload {
 }
 
 export function createApp(pool: pg.Pool): Express {
-  async function asInstitute<T>(id: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
-    const c = await pool.connect();
-    try {
-      await c.query('begin');
-      await c.query("select set_config('app.institute_id', $1, true)", [id]);
-      return await fn(c);
-    } finally {
-      await c.query('rollback').catch(() => undefined);
-      c.release();
-    }
-  }
+  const asInstitute = <T>(id: string, fn: (c: PoolClient) => Promise<T>): Promise<T> =>
+    runAsInstitute(pool, id, fn);
 
   const app = express();
 
@@ -109,6 +102,7 @@ export function createApp(pool: pg.Pool): Express {
 
   app.use(machineRoutes(pool));
   app.use(videoRoutes(pool));
+  app.use(metaWebhookRoutes(pool));
   app.use(express.static('public'));
   app.use(express.json());
 
