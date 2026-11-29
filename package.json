@@ -15,7 +15,8 @@
     "test:all": "vitest run",
     "dev:reset": "docker compose down -v",
     "db:seed": "docker compose exec -T db psql -U postgres -d postgres -f /docker-entrypoint-initdb.d/2-seed.sql",
-    "db:psql": "docker compose exec db psql -U postgres -d postgres"
+    "db:psql": "docker compose exec db psql -U postgres -d postgres",
+    "whatsapp:test": "node --env-file-if-exists=.env scripts/send-whatsapp-test.mjs"
   },
   "keywords": [],
   "author": "",
