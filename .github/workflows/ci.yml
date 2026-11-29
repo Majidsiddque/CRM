@@ -58,6 +58,11 @@ jobs:
           psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE crm_test"
           psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/schema.sql
 
+      - name: Apply database migrations
+        run: node scripts/run-migrations.mjs
+        env:
+          MIGRATION_DATABASE_URL: postgres://postgres:pg@localhost:5432/crm_test
+
       - name: Seed test records
         run: psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/seed.sql
 

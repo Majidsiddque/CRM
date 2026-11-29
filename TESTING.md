@@ -35,12 +35,15 @@ docker run -d --name crm-test-db `
 docker exec crm-test-db pg_isready -U postgres -d crm_test
 ```
 
-## 2. Initialise schema and seed data
+## 2. Initialise schema, migrations, and seed data
 
-Run as the `postgres` superuser (the schema creates the `app_user` role and an extension):
+Run as the `postgres` superuser (the schema creates the `app_user` role and an extension; numbered migrations in `db/migrations/` add tenant-scoped tables and security helpers):
 
 ```powershell
 Get-Content db\schema.sql -Raw | docker exec -i crm-test-db psql -U postgres -d crm_test -v ON_ERROR_STOP=1
+$env:MIGRATION_DATABASE_URL = 'postgres://postgres:pg@127.0.0.1:55433/crm_test'
+node scripts/run-migrations.mjs
+Remove-Item Env:MIGRATION_DATABASE_URL
 Get-Content db\seed.sql   -Raw | docker exec -i crm-test-db psql -U postgres -d crm_test -v ON_ERROR_STOP=1
 ```
 

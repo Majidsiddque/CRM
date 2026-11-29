@@ -11,9 +11,11 @@
     "test:isolation": "vitest run tests/isolation.test.ts tests/experiment-isolation.test.ts",
     "build": "tsc",
     "start:dev": "tsx src/index.ts",
-    "dev": "docker compose up -d --wait && node --env-file-if-exists=.env --import tsx src/index.ts",
+    "dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default && node --env-file-if-exists=.env --import tsx src/index.ts",
     "test:all": "vitest run",
     "dev:reset": "docker compose down -v",
+    "db:migrate": "node --env-file-if-exists=.env scripts/run-migrations.mjs",
+    "db:migrate:dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default",
     "db:seed": "docker compose exec -T db psql -U postgres -d postgres -f /docker-entrypoint-initdb.d/2-seed.sql",
     "db:psql": "docker compose exec db psql -U postgres -d postgres",
     "whatsapp:test": "node --env-file-if-exists=.env scripts/send-whatsapp-test.mjs"
