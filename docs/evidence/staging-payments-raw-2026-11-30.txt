@@ -1,0 +1,9 @@
+Synthetic TEST-secret HMAC payload; event=payment_link.paid, nested payment.status=captured; same raw payload, signature, and event ID sent twice.
+Payload={"event":"payment_link.paid","payload":{"payment_link":{"entity":{"id":"plink_U6SpuLXaJ0wy6q","notes":{"institute_id":"11111111-1111-1111-1111-111111111111"}}},"payment":{"entity":{"id":"pay_testidemp_c95a00f","amount":100,"currency":"INR","status":"captured"}}}}
+Signature computed locally with the staging TEST webhook secret; signature and secret values redacted.
+Initial attempts before fixture => HTTP 500, body={"error":"insert or update on table \"payments\" violates foreign key constraint \"payments_institute_id_fkey\"}
+Read-only ECS DB check before fixture => {"event":"institute-count-sample","count":0,"ids":[]}
+Migration-role test fixture => {"event":"synthetic-test-institute","id":"11111111-1111-1111-1111-111111111111","inserted":true,"exists":true}
+Delivery 1 => HTTP 200, body={"status":"recorded","newEvent":true}
+Delivery 2 => HTTP 200, body={"status":"duplicate","newEvent":false}
+Invalid-signature control => HTTP 401, body={"error":"invalid signature"}
