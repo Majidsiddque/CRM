@@ -2,6 +2,7 @@ import express from 'express';
 import type { Request, Router } from 'express';
 import type pg from 'pg';
 import { processRawPunch } from './attendance.js';
+import { logMachineDebug } from './machine-debug.js';
 
 // The device's serial number identifies it. ZKTeco/eSSL-style machines send it
 // as ?SN=... ; our simulator and other devices may use an x-device-serial header.
@@ -51,6 +52,12 @@ export function machineRoutes(pool: pg.Pool): Router {
     express.raw({ type: () => true, limit: '5mb', inflate: false }),
     async (req, res) => {
       const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      logMachineDebug({
+        method: req.method,
+        url: req.originalUrl,
+        serial: deviceSerial(req),
+        headers: req.headers,
+      }, body);
       try {
         const saved = await pool.query(
           `insert into raw_punches

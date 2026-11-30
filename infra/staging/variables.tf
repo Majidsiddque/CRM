@@ -1,6 +1,6 @@
 variable "region" {
   type        = string
-  default     = "ap-south-1" # Mumbai
+  default     = "ap-southeast-2" # Sydney
   description = "AWS region."
 }
 

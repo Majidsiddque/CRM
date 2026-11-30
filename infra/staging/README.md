@@ -40,7 +40,9 @@ The GitHub deploy role describes only these five secret entries so each deploy c
 
 The deploy workflow builds the same image for the backend and migration task, runs the repeatable migration task before updating the service, waits for the service to stabilize, then checks `/health`, `/ready`, and the machine receiver with one simulator punch. Migration preserves the app password after its first initialization. The task definitions retain their roles, env settings and secret references on later image updates.
 
-Repository variables: `AWS_ROLE_ARN` from `terraform output -raw github_deploy_role_arn`; `AWS_REGION=ap-southeast-2`; `STORAGE_LIMIT_BYTES=52428800`; `JOB_MAX_ATTEMPTS=3`. The AWS role uses GitHub OIDC and stores no long-lived AWS keys in GitHub.
+Repository variables: `AWS_ROLE_ARN` from `terraform output -raw github_deploy_role_arn`; `AWS_REGION=ap-southeast-2`; `STORAGE_LIMIT_BYTES=52428800`; `JOB_MAX_ATTEMPTS=3`; and optional `MACHINE_DEBUG_LOG=1` for short-lived synthetic request diagnostics (defaults to `0`). Turn debug logging off when troubleshooting is complete. The AWS role uses GitHub OIDC and stores no long-lived AWS keys in GitHub.
+
+The current ALB exposes HTTP only. Add an HTTPS listener after a DNS domain is selected and an ACM certificate for that domain is issued in `ap-southeast-2`; neither has been supplied yet.
 
 `/ready` performs `SELECT 1` and returns 503 if the database cannot be reached. `/health` remains a process-only health check. PostgreSQL 16.16 uses RDS TLS; the image retrieves the official RDS CA bundle during build and verifies the database certificate.
 

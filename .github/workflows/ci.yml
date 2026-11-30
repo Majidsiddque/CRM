@@ -104,6 +104,7 @@ jobs:
       NAME: ${{ vars.STAGING_NAME || 'crm-staging' }}
       STORAGE_LIMIT_BYTES: ${{ vars.STORAGE_LIMIT_BYTES || '52428800' }}
       JOB_MAX_ATTEMPTS: ${{ vars.JOB_MAX_ATTEMPTS || '3' }}
+      MACHINE_DEBUG_LOG: ${{ vars.MACHINE_DEBUG_LOG || '0' }}
 
     steps:
       - name: Checkout code
@@ -139,6 +140,7 @@ jobs:
             --query taskDefinition > current.json
           jq --arg img "$IMAGE" --arg bucket "$BUCKET" --arg region "$AWS_REGION" \
             --arg storage_limit "$STORAGE_LIMIT_BYTES" --arg max_attempts "$JOB_MAX_ATTEMPTS" \
+            --arg machine_debug "$MACHINE_DEBUG_LOG" \
             --arg database_url_arn "$DATABASE_URL_ARN" --arg ops_token_arn "$OPS_TOKEN_ARN" \
             --arg razorpay_key_id_arn "$RAZORPAY_KEY_ID_ARN" \
             --arg razorpay_key_secret_arn "$RAZORPAY_KEY_SECRET_ARN" \
@@ -149,12 +151,13 @@ jobs:
             | (.containerDefinitions[0].secrets // []) as $oldSecrets
             | .containerDefinitions[0].image = $img
             | .containerDefinitions[0].environment =
-                ([$oldEnv[] | select(.name != "PORT" and .name != "S3_BUCKET" and .name != "S3_REGION" and .name != "STORAGE_LIMIT_BYTES" and .name != "JOB_MAX_ATTEMPTS" and .name != "RDS_CA_CERT_PATH")] + [
+                ([$oldEnv[] | select(.name != "PORT" and .name != "S3_BUCKET" and .name != "S3_REGION" and .name != "STORAGE_LIMIT_BYTES" and .name != "JOB_MAX_ATTEMPTS" and .name != "MACHINE_DEBUG_LOG" and .name != "RDS_CA_CERT_PATH")] + [
                   {name:"PORT",value:"3000"},
                   {name:"S3_BUCKET",value:$bucket},
                   {name:"S3_REGION",value:$region},
                   {name:"STORAGE_LIMIT_BYTES",value:$storage_limit},
                   {name:"JOB_MAX_ATTEMPTS",value:$max_attempts},
+                  {name:"MACHINE_DEBUG_LOG",value:$machine_debug},
                   {name:"RDS_CA_CERT_PATH",value:"/app/rds-global-bundle.pem"}
                 ])
             | .containerDefinitions[0].secrets =

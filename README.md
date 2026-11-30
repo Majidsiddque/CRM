@@ -9,7 +9,7 @@ A production-ready multi-tenant CRM system with secure payment processing and co
 - **Full-featured CRM interface** with dashboard, student management, courses, and enquiries
 - **Multi-tenant architecture** with PostgreSQL Row-Level Security (RLS)
 - **Secure payment processing** via Razorpay with webhook verification
-- **Complete test coverage** (131 tests: 24 application + 88 isolation + 19 CRM API tests)
+- **Automated tests** for API behavior, payment webhook deduplication, attendance punches, storage limits, queue retries, and tenant isolation
 - **Production deployment** on AWS ECS with Terraform
 - **CI/CD pipeline** with GitHub Actions
 - **Docker support** for local development
@@ -74,9 +74,9 @@ A production-ready multi-tenant CRM system with secure payment processing and co
 ### Testing
 
 ```bash
-# Run all tests (127 total)
-npm test                # Application tests (20)
-npm run test:isolation  # RLS security tests (88)
+# Run test suites (requires local Postgres started by `npm run dev`)
+npm test                # API, payments, machines, storage, jobs, and debug logging
+npm run test:isolation  # RLS security and cross-tenant tests
 
 # Type checking
 npm run typecheck
@@ -284,7 +284,8 @@ GitHub Actions automatically:
 
 **Required GitHub Repository Variables**:
 - `AWS_ROLE_ARN`: IAM role for GitHub Actions deployment
-- `AWS_REGION`: `ap-southeast-2` (optional, defaults to ap-south-1)
+- `AWS_REGION`: `ap-southeast-2` (Sydney; this is the staging region and the application default)
+- `MACHINE_DEBUG_LOG`: set to `1` only for short synthetic punch troubleshooting; defaults to disabled
 
 ## Project Structure
 
@@ -367,7 +368,7 @@ The machine intake routes are `GET /iclock/cdata`, `GET /iclock/getrequest`, and
 
 Video uploads use `POST /api/videos` with the raw video body and `Content-Type: video/*`. The upload and playback-link minting routes, as well as job administration routes, require `x-ops-token` matching `OPS_TOKEN`. A successful response contains a five-minute signed play URL. Set `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`; create the bucket before the first upload. The shared byte quota defaults to 500 MiB.
 
-Jobs are enqueued with `POST /api/jobs` using `{ "kind": "...", "payload": {} }`. Register each job kind with `registerJob` in application code. Failures retry with 5, 10, 20, 40, and then 80 second backoffs (capped at one hour) until `JOB_MAX_ATTEMPTS`; terminal errors appear at `GET /api/jobs/failed` and can be replayed at `POST /api/jobs/failed/:id/replay`.
+Jobs are enqueued with `POST /api/jobs` using `{ "kind": "...", "payload": {} }`. The application registers `attendance.reprocess_raw_punch` and `storage.reconcile_quota` handlers at startup; add other handlers with `registerJob` when their behavior and external service credentials are defined. Failures retry with 5, 10, 20, 40, and then 80 second backoffs (capped at one hour) until `JOB_MAX_ATTEMPTS`; terminal errors appear at `GET /api/jobs/failed` and can be replayed at `POST /api/jobs/failed/:id/replay`. The ops-only HTML console is at `/ops/jobs/failed`.
 
 Run `npm test` and `npm run test:isolation` before deployment. The latter includes explicit checks for the global operational tables and ops-token authorization. `scripts/protect-main.sh Majidsiddque/CRM` must be run by a GitHub administrator to make the `build` status a merge requirement; a workflow step by itself does not configure GitHub branch protection.
 

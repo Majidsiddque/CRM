@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { registerApplicationJobs } from '../src/application-jobs.js';
 import { enqueueJob, registerJob, runOneJob } from '../src/jobs.js';
 
 const pool = new pg.Pool({
@@ -32,6 +33,44 @@ afterAll(async () => {
 });
 
 describe('background job queue', () => {
+  it('registers useful application handlers', async () => {
+    registerApplicationJobs(pool);
+    const kind = 'storage.reconcile_quota';
+    const before = await pool.query(
+      `select (select used_bytes from storage_usage where id=1)::text as used,
+              (select coalesce(sum(size_bytes), 0)::text from video_objects) as actual`,
+    );
+    const job = await enqueueJob(pool, kind, {}) as { id: string };
+    expect(await runOneJob(pool, kind)).toBe(true);
+    const status = await pool.query('select status from jobs where id=$1', [job.id]);
+    expect(status.rows[0]?.status).toBe('succeeded');
+    const after = await pool.query(
+      `select (select used_bytes from storage_usage where id=1)::text as used,
+              (select coalesce(sum(size_bytes), 0)::text from video_objects) as actual`,
+    );
+    expect(after.rows[0]?.used).toBe(after.rows[0]?.actual);
+    expect(Number(before.rows[0]?.actual)).toBe(Number(after.rows[0]?.actual));
+  });
+
+  it('reprocesses one raw punch through the registered attendance handler', async () => {
+    registerApplicationJobs(pool);
+    const serial = `JOB-${randomUUID()}`;
+    const time = new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const raw = await pool.query(
+      `insert into raw_punches (device_serial, method, url, headers, body)
+       values ($1, 'POST', '/iclock/cdata?table=ATTLOG', '{}'::jsonb, $2) returning id`,
+      [serial, Buffer.from(`job-pin\t${time}\t0\t1\t0\t0\t0\n`)],
+    );
+    const rawPunchId = String(raw.rows[0]?.id);
+    const job = await enqueueJob(pool, 'attendance.reprocess_raw_punch', { rawPunchId }) as { id: string };
+
+    expect(await runOneJob(pool, 'attendance.reprocess_raw_punch')).toBe(true);
+    const status = await pool.query('select status from jobs where id=$1', [job.id]);
+    const punches = await pool.query('select device_serial from punches where raw_punch_id=$1', [rawPunchId]);
+    expect(status.rows[0]?.status).toBe('succeeded');
+    expect(punches.rows).toEqual([{ device_serial: serial }]);
+  });
+
   it('applies growing retry delays, records final failure, and protects replay controls', async () => {
     const kind = `retry-${randomUUID()}`;
     registerJob(kind, async () => { throw new Error('intentional test failure'); });

@@ -122,6 +122,9 @@ export function createApp(pool: pg.Pool): Express {
     }
     return true;
   };
+  app.get('/ops/jobs/failed', (_req, res) =>
+    res.sendFile('ops-jobs.html', { root: 'public' }),
+  );
   app.post('/api/jobs', async (req, res) => {
     if (!requireOps(req, res)) return;
     const { kind, payload } = (req.body ?? {}) as { kind?: string; payload?: unknown };

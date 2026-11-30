@@ -8,7 +8,7 @@ import type pg from 'pg';
 function config() {
   const endpoint = process.env.S3_ENDPOINT;
   const bucket = process.env.S3_BUCKET;
-  const region = process.env.S3_REGION ?? process.env.AWS_REGION ?? 'ap-south-1';
+  const region = process.env.S3_REGION ?? process.env.AWS_REGION ?? 'ap-southeast-2';
   const access = process.env.S3_ACCESS_KEY_ID;
   const secret = process.env.S3_SECRET_ACCESS_KEY;
   if (!bucket) throw new Error('object storage is not configured');

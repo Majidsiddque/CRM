@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Failed jobs · CRM Ops</title>
+  <style>
+    :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; background: #f4f6fa; color: #182235; }
+    body { margin: 0 auto; max-width: 1100px; padding: 2rem 1rem; }
+    h1 { margin-bottom: .25rem; }
+    .muted { color: #566277; }
+    form { display: flex; flex-wrap: wrap; gap: .6rem; margin: 1.25rem 0; }
+    input, button { font: inherit; padding: .55rem .75rem; }
+    input { min-width: 18rem; flex: 1; }
+    button { cursor: pointer; }
+    .status { min-height: 1.5rem; }
+    .table-wrap { overflow-x: auto; background: white; border: 1px solid #dce2eb; border-radius: .5rem; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #e6eaf0; padding: .65rem; text-align: left; vertical-align: top; }
+    th { background: #eef2f8; white-space: nowrap; }
+    pre { max-width: 28rem; max-height: 10rem; overflow: auto; white-space: pre-wrap; }
+    .error { color: #a52323; }
+  </style>
+</head>
+<body>
+  <h1>Failed jobs</h1>
+  <p class="muted">Ops-token required. The token stays in this page's memory and is sent only in the request header.</p>
+  <form id="controls">
+    <label for="token">Ops token</label>
+    <input id="token" type="password" autocomplete="off" required>
+    <button type="submit">Load failed jobs</button>
+  </form>
+  <p id="status" class="status" role="status" aria-live="polite"></p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>Failed at</th><th>Kind</th><th>Attempts</th><th>Error</th><th>Payload</th><th>Action</th></tr></thead>
+      <tbody id="jobs"><tr><td colspan="6">Enter the ops token to load failed jobs.</td></tr></tbody>
+    </table>
+  </div>
+  <script>
+    const form = document.querySelector('#controls');
+    const tokenInput = document.querySelector('#token');
+    const status = document.querySelector('#status');
+    const tbody = document.querySelector('#jobs');
+
+    function cell(value) {
+      const td = document.createElement('td');
+      td.textContent = value == null ? '' : String(value);
+      return td;
+    }
+
+    async function loadJobs() {
+      status.textContent = 'Loading…';
+      status.className = 'status';
+      const response = await fetch('/api/jobs/failed', {
+        headers: { 'x-ops-token': tokenInput.value },
+      });
+      if (!response.ok) throw new Error(`Request failed (HTTP ${response.status})`);
+      const data = await response.json();
+      tbody.replaceChildren();
+      for (const job of data.rows) {
+        const row = document.createElement('tr');
+        row.append(cell(new Date(job.failed_at).toLocaleString()));
+        row.append(cell(job.kind));
+        row.append(cell(job.attempts));
+        row.append(cell(job.error));
+        const payload = cell(JSON.stringify(job.payload));
+        const pre = document.createElement('pre');
+        pre.textContent = payload.textContent;
+        payload.replaceChildren(pre);
+        row.append(payload);
+        const action = document.createElement('td');
+        const replay = document.createElement('button');
+        replay.type = 'button';
+        replay.textContent = 'Replay';
+        replay.addEventListener('click', async () => {
+          replay.disabled = true;
+          try {
+            const result = await fetch(`/api/jobs/failed/${encodeURIComponent(job.job_id)}/replay`, {
+              method: 'POST', headers: { 'x-ops-token': tokenInput.value },
+            });
+            if (!result.ok) throw new Error(`Replay failed (HTTP ${result.status})`);
+            status.textContent = `Job ${job.job_id} queued for replay.`;
+            await loadJobs();
+          } catch (error) {
+            status.textContent = error.message;
+            status.className = 'status error';
+            replay.disabled = false;
+          }
+        });
+        action.append(replay);
+        row.append(action);
+        tbody.append(row);
+      }
+      if (!data.rows.length) {
+        const row = document.createElement('tr');
+        const empty = cell('No failed jobs.');
+        empty.colSpan = 6;
+        row.append(empty);
+        tbody.append(row);
+      }
+      status.textContent = `Loaded ${data.rows.length} failed job(s).`;
+    }
+
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      try {
+        await loadJobs();
+      } catch (error) {
+        status.textContent = error.message;
+        status.className = 'status error';
+        tbody.replaceChildren();
+      }
+    });
+  </script>
+</body>
+</html>
