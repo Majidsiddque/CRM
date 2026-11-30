@@ -43,6 +43,7 @@ resource "aws_ecs_task_definition" "database_migration" {
     command   = ["node", "dist/migrate-staging.js"]
     environment = [
       { name = "AWS_REGION", value = var.region },
+      { name = "DB_HOST", value = aws_db_instance.staging.address },
       { name = "RDS_CA_CERT_PATH", value = "/app/rds-global-bundle.pem" },
       { name = "RDS_MASTER_SECRET_ARN", value = aws_db_instance.staging.master_user_secret[0].secret_arn },
       { name = "DATABASE_URL_SECRET_ARN", value = aws_secretsmanager_secret.database_url.arn },

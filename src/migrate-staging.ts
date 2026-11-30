@@ -26,13 +26,14 @@ async function main() {
   const region = required('AWS_REGION');
   const masterSecretArn = required('RDS_MASTER_SECRET_ARN');
   const appUrlSecretArn = required('DATABASE_URL_SECRET_ARN');
+  const dbHost = required('DB_HOST');
   const caPath = process.env.RDS_CA_CERT_PATH ?? '/app/rds-global-bundle.pem';
   const secrets = new SecretsManagerClient({ region });
   const masterResult = await secrets.send(new GetSecretValueCommand({ SecretId: masterSecretArn }));
   if (!masterResult.SecretString) throw new Error('RDS master secret has no string value');
   const master = JSON.parse(masterResult.SecretString) as RdsMasterSecret;
   const connection = new pg.Client({
-    host: master.host,
+    host: dbHost,
     port: master.port ?? 5432,
     database: master.dbname ?? 'postgres',
     user: master.username,
@@ -53,7 +54,7 @@ async function main() {
       // once; later schema runs leave the existing app credential unchanged.
       const password = randomBytes(48).toString('base64url');
       await connection.query(`ALTER ROLE app_user PASSWORD '${password}'`);
-      const appUrl = new URL(`postgresql://${master.host}:${master.port ?? 5432}/${master.dbname ?? 'postgres'}`);
+      const appUrl = new URL(`postgresql://${dbHost}:${master.port ?? 5432}/${master.dbname ?? 'postgres'}`);
       appUrl.username = 'app_user';
       appUrl.password = password;
       await secrets.send(new PutSecretValueCommand({ SecretId: appUrlSecretArn, SecretString: appUrl.toString() }));
