@@ -40,7 +40,7 @@ The GitHub deploy role describes only these five secret entries so each deploy c
 
 The deploy workflow builds the same image for the backend and migration task, runs the repeatable migration task before updating the service, waits for the service to stabilize, then checks `/health`, `/ready`, and the machine receiver with one simulator punch. Migration preserves the app password after its first initialization. The task definitions retain their roles, env settings and secret references on later image updates.
 
-Repository variables: `AWS_ROLE_ARN` from `terraform output -raw github_deploy_role_arn`; `AWS_REGION=ap-southeast-2`; `STORAGE_LIMIT_BYTES=52428800`; `JOB_MAX_ATTEMPTS=3`; and optional `MACHINE_DEBUG_LOG=1` for short-lived synthetic request diagnostics (defaults to `0`). Turn debug logging off when troubleshooting is complete. The AWS role uses GitHub OIDC and stores no long-lived AWS keys in GitHub.
+Repository variables: `AWS_ROLE_ARN` from `terraform output -raw github_deploy_role_arn`; `AWS_REGION=ap-southeast-2`; `STORAGE_LIMIT_BYTES=52428800`; `JOB_MAX_ATTEMPTS=5`; and optional `MACHINE_DEBUG_LOG=1` for short-lived synthetic request diagnostics (defaults to `0`). Turn debug logging off when troubleshooting is complete. The AWS role uses GitHub OIDC and stores no long-lived AWS keys in GitHub.
 
 The current ALB exposes HTTP only. Add an HTTPS listener after a DNS domain is selected and an ACM certificate for that domain is issued in `ap-southeast-2`; neither has been supplied yet.
 
@@ -53,3 +53,4 @@ The backend starts `startJobWorker` from `src/index.ts`. Failed jobs are inspect
 After deploy, `scripts/staging-db-report.ps1` runs a one-off container with the app's injected database URL and prints only synthetic attendance, storage, jobs, and optionally one payment row count. For the machine outage test, `scripts/fake-machine-outage-proxy.mjs` returns a one-time HTTP 500 locally and forwards the retry; it avoids stopping the shared staging service.
 
 Pause Fargate with `desired_count = 0` only after reviewing the plan. The ALB, RDS instance, Secrets Manager entries, and S3 bucket continue to incur charges. Deletion protection and `prevent_destroy` protect the database; the bucket is not force-destroyed.
+
