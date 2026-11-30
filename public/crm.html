@@ -92,20 +92,59 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 .form{display:grid;gap:12px;margin-top:14px}.form label{display:grid;gap:4px;font-size:.9rem;color:var(--mute)}
 .toast{position:fixed;top:78px;right:20px;background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;transform:translateY(-20px);opacity:0;transition:.3s;z-index:20}
 .toast.show{transform:none;opacity:1}
+.auth-overlay{position:fixed;inset:0;background:var(--bg);z-index:50;display:grid;place-items:center;padding:20px}
+.auth-overlay.hidden{display:none}
+.auth-card{width:min(420px,94vw);background:var(--surf);border:1px solid var(--line);border-radius:var(--r);padding:28px;display:grid;gap:14px}
+.auth-card.hidden{display:none}
+.auth-card h2{margin:0;font-size:1.35rem;color:var(--ink)}
+.auth-card p{margin:0;color:var(--mute);font-size:.92rem}
+.auth-err{color:var(--bad);font-size:.88rem;min-height:1.2em}
+.inst-list{display:grid;gap:10px;max-height:260px;overflow-y:auto}
+.inst-option{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);text-align:left;cursor:pointer;transition:border-color .15s,background .15s}
+.inst-option:hover:not(:disabled),.inst-option:focus-visible{border-color:var(--pri);background:color-mix(in srgb,var(--pri) 8%,var(--surf));outline:none}
+.inst-option:disabled{opacity:.6;cursor:not-allowed}
+.inst-option-meta{display:grid;gap:2px;min-width:0}
+.inst-option-name{font-weight:600;font-size:.95rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.inst-option-id{font-size:.78rem;color:var(--mute);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.auth-badge{display:flex;align-items:center;gap:8px;padding:6px 12px;border:1px solid var(--line);border-radius:999px;background:var(--surf);font-size:.82rem;color:var(--ink);white-space:nowrap}
+.auth-badge .role-pill,.inst-option .role-pill{padding:2px 8px;border-radius:999px;background:var(--pri);color:#fff;font-weight:600;font-size:.74rem;white-space:nowrap}
+.auth-badge.hidden,#logout-btn.hidden{display:none}
 @media(max-width:820px){.hero,.charts,.kan{grid-template-columns:1fr}.slide{padding-bottom:90px}}
 </style>
 </head>
 <body>
+<div id="auth-screen" class="auth-overlay" role="dialog" aria-modal="true" aria-labelledby="login-heading">
+  <form id="login-form" class="auth-card" autocomplete="on">
+    <div class="logo"><i>I</i>Institute CRM</div>
+    <h2 id="login-heading">Sign in to your institute</h2>
+    <p>Enter your CRM email and password. Your institute and role are verified by the server.</p>
+    <div class="form">
+      <label>Email<input id="login-email" type="email" required autocomplete="username" placeholder="admin@institute.org"></label>
+      <label>Password<input id="login-password" type="password" required autocomplete="current-password" placeholder="Enter your password"></label>
+    </div>
+    <div id="login-error" class="auth-err" role="alert"></div>
+    <button id="login-submit" class="btn" type="submit">Sign in</button>
+  </form>
+  <div id="institute-select-card" class="auth-card hidden" aria-labelledby="institute-select-heading">
+    <div class="logo"><i>I</i>Institute CRM</div>
+    <h2 id="institute-select-heading">Select your institute</h2>
+    <p>Your account belongs to multiple institutes. Choose the institute you want to open for this session.</p>
+    <div id="institute-list" class="inst-list" role="list" aria-labelledby="institute-select-heading"></div>
+    <div id="institute-select-error" class="auth-err" role="alert"></div>
+    <button id="institute-back-btn" class="btn ghost" type="button">Back to sign in</button>
+  </div>
+</div>
 <header>
   <div class="logo"><i>I</i>Institute CRM</div>
   <nav id="nav" aria-label="Sections"></nav>
-  <select id="institute" aria-label="Select institute" style="padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surf);font-weight:500">
-    <option value="11111111-1111-1111-1111-111111111111">Institute A</option>
-    <option value="22222222-2222-2222-2222-222222222222">Institute B</option>
-  </select>
+  <div id="auth-badge" class="auth-badge hidden" aria-live="polite">
+    <span id="auth-role" class="role-pill"></span>
+    <span id="auth-inst" title="Authenticated Institute ID"></span>
+  </div>
   <a href="/security-demo.html" style="padding:8px 15px;border-radius:8px;background:var(--ok);color:white;text-decoration:none;font-weight:500;font-size:14px;white-space:nowrap" title="View Data Separation Demo">🔒 Security</a>
   <button id="theme-toggle" aria-label="Toggle theme" style="width:36px;height:36px;border-radius:50%;border:1px solid var(--line);background:var(--surf);font-size:1.2rem;display:grid;place-items:center;cursor:pointer">🌙</button>
-  <div class="me" title="Admin">RN</div>
+  <button id="logout-btn" class="btn ghost hidden" type="button" style="padding:7px 14px;font-size:.85rem">Log out</button>
+  <div id="user-avatar" class="me" title="Signed out">--</div>
 </header>
 <div class="view">
 <main id="track">
@@ -195,10 +234,8 @@ dialog::backdrop{background:rgba(0,0,0,.5)}
 
 <div class="toast" id="toast" role="status"></div>
 
-<script>
-// Demo institute selection - in production this would come from real authentication
-// and the backend would extract the institute from the logged-in user's session
-let currentInstitute = '11111111-1111-1111-1111-111111111111';
+<script type="module">
+import { createCrmAuthClient } from '/auth-client.js';
 
 // Theme management - respects system preference by default, persists user choice
 function initTheme() {
@@ -226,14 +263,134 @@ function toggleTheme() {
 document.getElementById('theme-toggle').addEventListener('click', toggleTheme);
 initTheme();
 
-// Fetch wrapper that adds X-Institute-Id header to all API calls
+function showLoginScreen(message = '') {
+  document.getElementById('auth-screen').classList.remove('hidden');
+  document.getElementById('login-form').classList.remove('hidden');
+  document.getElementById('institute-select-card').classList.add('hidden');
+  document.getElementById('institute-list').replaceChildren();
+  document.getElementById('institute-select-error').textContent = '';
+  document.getElementById('login-error').textContent = message;
+  document.getElementById('auth-badge').classList.add('hidden');
+  document.getElementById('logout-btn').classList.add('hidden');
+  const avatar = document.getElementById('user-avatar');
+  avatar.textContent = '--';
+  avatar.title = 'Signed out';
+}
+
+function showInstituteSelection(memberships) {
+  const listEl = document.getElementById('institute-list');
+  const errEl = document.getElementById('institute-select-error');
+  errEl.textContent = '';
+  listEl.replaceChildren();
+
+  for (const membership of memberships) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'inst-option';
+    btn.dataset.instituteId = membership.instituteId;
+
+    const meta = document.createElement('span');
+    meta.className = 'inst-option-meta';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'inst-option-name';
+    nameEl.textContent =
+      membership.instituteName || `Institute ${String(membership.instituteId).slice(0, 8)}…`;
+
+    const idEl = document.createElement('span');
+    idEl.className = 'inst-option-id';
+    idEl.textContent = String(membership.instituteId).slice(0, 13) + '…';
+
+    meta.append(nameEl, idEl);
+
+    const rolePill = document.createElement('span');
+    rolePill.className = 'role-pill';
+    rolePill.textContent = membership.role;
+
+    btn.append(meta, rolePill);
+    btn.addEventListener('click', () => {
+      void handleInstituteSelection(membership.instituteId);
+    });
+    listEl.append(btn);
+  }
+
+  document.getElementById('login-form').classList.add('hidden');
+  document.getElementById('institute-select-card').classList.remove('hidden');
+}
+
+async function loadPostLoginData() {
+  dashboardData = null;
+  await Promise.all([loadLiveAdmissions(), loadCourses()]);
+  if (cur === 1) await drawDash();
+  if (cur === 2) await loadStudents();
+  if (cur === 4) await loadEnquiries();
+  toast('Signed in');
+}
+
+async function handleInstituteSelection(instituteId) {
+  const errEl = document.getElementById('institute-select-error');
+  const buttons = Array.from(document.querySelectorAll('#institute-list .inst-option'));
+  errEl.textContent = '';
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    await auth.selectInstitute(instituteId);
+    document.getElementById('institute-list').replaceChildren();
+    document.getElementById('institute-select-card').classList.add('hidden');
+    await loadPostLoginData();
+  } catch (err) {
+    const msg = err.message || 'Unable to sign in to the selected institute';
+    if (auth.getPendingMemberships().length === 0) {
+      showLoginScreen(msg);
+      return;
+    }
+    errEl.textContent = msg;
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+function showAuthenticatedUser(user) {
+  if (!user) {
+    showLoginScreen();
+    return;
+  }
+  document.getElementById('auth-screen').classList.add('hidden');
+  document.getElementById('login-form').classList.remove('hidden');
+  document.getElementById('institute-select-card').classList.add('hidden');
+  document.getElementById('login-error').textContent = '';
+  document.getElementById('institute-select-error').textContent = '';
+  document.getElementById('auth-role').textContent = user.role;
+  const shortInst = String(user.instituteId || '').slice(0, 8);
+  const instEl = document.getElementById('auth-inst');
+  instEl.textContent = `Inst: ${shortInst}…`;
+  instEl.title = `Authenticated Institute: ${user.instituteId}`;
+  document.getElementById('auth-badge').classList.remove('hidden');
+  document.getElementById('logout-btn').classList.remove('hidden');
+  const initials = String(user.fullName || user.email || 'U')
+    .split(/\s+/)
+    .map((p) => p[0] || '')
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  const avatar = document.getElementById('user-avatar');
+  avatar.textContent = initials || 'U';
+  avatar.title = `${user.fullName || user.email} (${user.role})`;
+}
+
+const auth = createCrmAuthClient({
+  onAuthChange: (user) => showAuthenticatedUser(user),
+  onSessionExpired: () => {
+    dashboardData = null;
+    students = [];
+    courses = [];
+    enquiries = [];
+    showLoginScreen('Your session has expired. Please sign in again.');
+  },
+});
+
+// Authenticated fetch wrapper: attaches in-memory Bearer JWT, automatically
+// refreshes on 401 via HttpOnly cookie, and never sends client institute headers.
 async function apiFetch(url, options = {}) {
-  const headers = {
-    'Content-Type': 'application/json',
-    'X-Institute-Id': currentInstitute,
-    ...options.headers,
-  };
-  const response = await fetch(url, { ...options, headers });
+  const response = await auth.authFetch(url, options);
   if (!response.ok && response.status !== 404) {
     const error = await response.json().catch(() => ({ error: 'Request failed' }));
     throw new Error(error.error || `HTTP ${response.status}`);
@@ -241,16 +398,44 @@ async function apiFetch(url, options = {}) {
   return response;
 }
 
-// Institute switcher
-document.getElementById('institute').addEventListener('change', (e) => {
-  currentInstitute = e.target.value;
-  dashboardData = null; // Clear cached dashboard data
-  // Reload all data when institute changes
-  if (cur === 1) drawDash();
-  if (cur === 2) loadStudents();
-  if (cur === 3) loadCourses();
-  if (cur === 4) loadEnquiries();
-  loadLiveAdmissions();
+document.getElementById('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const submitBtn = document.getElementById('login-submit');
+  const errEl = document.getElementById('login-error');
+  const email = document.getElementById('login-email').value.trim();
+  const password = document.getElementById('login-password').value;
+  errEl.textContent = '';
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Signing in…';
+  try {
+    const result = await auth.login(email, password);
+    if (result && result.requiresInstituteSelection) {
+      showInstituteSelection(result.memberships);
+      return;
+    }
+    await loadPostLoginData();
+  } catch (err) {
+    errEl.textContent = err.message || 'Invalid email or password';
+  } finally {
+    document.getElementById('login-password').value = '';
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Sign in';
+  }
+});
+
+document.getElementById('institute-back-btn').addEventListener('click', () => {
+  auth.cancelInstituteSelection();
+  showLoginScreen();
+  document.getElementById('login-email').focus();
+});
+
+document.getElementById('logout-btn').addEventListener('click', async () => {
+  await auth.logout();
+  dashboardData = null;
+  students = [];
+  courses = [];
+  enquiries = [];
+  toast('Signed out');
 });
 
 const $=s=>document.querySelector(s);
@@ -556,10 +741,20 @@ async function addEnquiry() {
 let tt;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),2200)}
 if('scrollRestoration' in history)history.scrollRestoration='manual';
 
-// Initial load
-loadLiveAdmissions();
-loadCourses(); // Preload for the add student form
+// Expose inline event handlers from module scope
+Object.assign(window, { go, openAdd, addStu, car, openEnquiryForm, addEnquiry });
+
+// Initial load: attempt to restore session from HttpOnly refresh cookie;
+// only fetch protected CRM data once authenticated.
 go(0);
+auth.refresh().then((restored) => {
+  if (restored) {
+    loadLiveAdmissions();
+    loadCourses();
+  } else {
+    showLoginScreen();
+  }
+});
 addEventListener('load',()=>{scrollTo(0,0);document.querySelectorAll('.view,#track').forEach(e=>e.scrollLeft=0)});
 </script>
 </body>
