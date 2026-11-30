@@ -1,0 +1,19 @@
+# CloudWatch database watcher output — 2026-11-30
+Task ARN: arn:aws:ecs:ap-southeast-2:355437694136:task/crm-staging/97f8afc2995b49a18ab2bb2874001b70
+Log group: /ecs/crm-staging-backend
+Log stream: backend/backend/97f8afc2995b49a18ab2bb2874001b70
+These are raw event messages; job payload and credentials were not logged.
+
+{"event":"watch-ready","at":"2026-11-30T17:05:42.634Z","id":"ffd381d6-a755-4bdd-b4fc-0759dea46447"}
+{"event":"job-state","at":"2026-11-30T17:05:43.244Z","status":"failed","attempts":5,"run_at":"2026-11-30T17:04:28.524Z","updated_at":"2026-11-30T17:04:28.747Z"}
+{"event":"job-state","at":"2026-11-30T17:06:13.665Z","status":"queued","attempts":1,"run_at":"2026-11-30T17:06:18.356Z","updated_at":"2026-11-30T17:06:13.356Z"}
+{"event":"job-state","at":"2026-11-30T17:06:18.669Z","status":"queued","attempts":2,"run_at":"2026-11-30T17:06:28.387Z","updated_at":"2026-11-30T17:06:18.387Z"}
+{"event":"job-state","at":"2026-11-30T17:06:28.681Z","status":"queued","attempts":3,"run_at":"2026-11-30T17:06:48.444Z","updated_at":"2026-11-30T17:06:28.444Z"}
+{"event":"job-state","at":"2026-11-30T17:06:48.702Z","status":"queued","attempts":4,"run_at":"2026-11-30T17:07:28.547Z","updated_at":"2026-11-30T17:06:48.547Z"}
+{"event":"job-state","at":"2026-11-30T17:07:28.747Z","status":"running","attempts":5,"run_at":"2026-11-30T17:07:28.547Z","updated_at":"2026-11-30T17:07:28.741Z"}
+{"event":"job-state","at":"2026-11-30T17:07:29.248Z","status":"failed","attempts":5,"run_at":"2026-11-30T17:07:28.547Z","updated_at":"2026-11-30T17:07:28.748Z"}
+
+Initial enqueue: POST /api/jobs returned HTTP 202 and {"id":"ffd381d6-a755-4bdd-b4fc-0759dea46447","kind":"experiment.always_fails","status":"queued","attempts":0,"run_at":"2026-11-30T17:03:13.021Z"}.
+Replay: POST /api/jobs/failed/ffd381d6-a755-4bdd-b4fc-0759dea46447/replay returned {"replayed":true,"jobId":"ffd381d6-a755-4bdd-b4fc-0759dea46447"}.
+Unauthenticated GET /api/jobs/failed: HTTP 401, {"error":"valid x-ops-token required"}.
+Final failed_jobs row: {"job_id":"ffd381d6-a755-4bdd-b4fc-0759dea46447","kind":"experiment.always_fails","attempts":5,"error":"No handler registered for job kind: experiment.always_fails","failed_at":"2026-11-30T17:07:28.75Z","replayed_at":"2026-11-30T17:06:13.251Z"}.

@@ -1,0 +1,51 @@
+Staging attendance simulator runs — 2026-11-30 22:15:42 +05:30
+
+=== normal punch ===
+PS> node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130
+handshake: HTTP 200
+machine clock offset: 0 min, timezone: Asia/Kolkata
+sent:
+101 2026-11-30 22:15:44 0 1 0 0 0
+102 2026-11-30 22:15:45 0 1 0 0 0
+103 2026-11-30 22:15:46 0 1 0 0 0
+
+upload: HTTP 200 body="OK"
+getrequest: HTTP 200 body="OK"
+
+=== duplicate punch sent twice ===
+PS> node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130 --twice
+handshake: HTTP 200
+machine clock offset: 0 min, timezone: Asia/Kolkata
+sent:
+101 2026-11-30 22:15:47 0 1 0 0 0
+102 2026-11-30 22:15:48 0 1 0 0 0
+103 2026-11-30 22:15:49 0 1 0 0 0
+
+upload: HTTP 200 body="OK"
+sending the exact same upload again...
+upload: HTTP 200 body="OK"
+getrequest: HTTP 200 body="OK"
+
+=== clock +90 minutes, four live punches ===
+PS> node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130 --clock-offset-minutes=90 --live=4
+handshake: HTTP 200
+machine clock offset: 90 min, timezone: Asia/Kolkata
+live punch: 101 2026-11-30 23:45:51 0 1 0 0 0
+upload: HTTP 200 body="OK"
+live punch: 101 2026-11-30 23:45:54 0 1 0 0 0
+upload: HTTP 200 body="OK"
+live punch: 101 2026-11-30 23:45:55 0 1 0 0 0
+upload: HTTP 200 body="OK"
+live punch: 101 2026-11-30 23:45:57 0 1 0 0 0
+upload: HTTP 200 body="OK"
+getrequest: HTTP 200 body="OK"
+
+=== 20-punch backlog sent twice ===
+PS> node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130 --backlog=20 --twice
+handshake: HTTP 200
+machine clock offset: 0 min, timezone: Asia/Kolkata
+backlog of 20 punches, from 2026-11-30 19:16:00 onwards
+upload: HTTP 200 body="OK"
+sending the exact same upload again...
+upload: HTTP 200 body="OK"
+getrequest: HTTP 200 body="OK"
