@@ -60,13 +60,33 @@ export function validateBootstrapConfig(env = process.env) {
     );
   }
 
-  return { migrationUrl, databaseName, appUserPassword };
+  const authAppUserPassword = (env.STAGING_AUTH_APP_USER_PASSWORD ?? '').trim();
+  if (!authAppUserPassword) {
+    throw new Error(
+      'STAGING_AUTH_APP_USER_PASSWORD is required (set via environment, never CLI args).',
+    );
+  }
+  if (authAppUserPassword.toLowerCase() === 'change_me') {
+    throw new Error('STAGING_AUTH_APP_USER_PASSWORD must not be the default development password.');
+  }
+  if (authAppUserPassword.length < MIN_PASSWORD_LENGTH) {
+    throw new Error(
+      `STAGING_AUTH_APP_USER_PASSWORD must be at least ${MIN_PASSWORD_LENGTH} characters long.`,
+    );
+  }
+  if (authAppUserPassword === appUserPassword) {
+    throw new Error(
+      'STAGING_AUTH_APP_USER_PASSWORD must be distinct from STAGING_APP_USER_PASSWORD.',
+    );
+  }
+
+  return { migrationUrl, databaseName, appUserPassword, authAppUserPassword };
 }
 
 /**
- * Verifies Amazon RDS PostgreSQL role preconditions required for migration 002
- * (`ALTER FUNCTION public.resolve_whatsapp_institute(TEXT) OWNER TO whatsapp_lookup_executor`)
- * while confirming `app_user` has zero membership or elevated privileges.
+ * Verifies Amazon RDS PostgreSQL role preconditions required for migrations 002
+ * (`whatsapp_lookup_executor`) and 005 (`auth_executor`) while confirming
+ * `app_user` has zero membership or elevated privileges.
  */
 export async function verifyRdsOwnershipPreconditions(client) {
   const res = await client.query(`
@@ -76,7 +96,17 @@ export async function verifyRdsOwnershipPreconditions(client) {
       pg_has_role('app_user', 'whatsapp_lookup_executor', 'MEMBER') AS app_user_is_member,
       (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = 'whatsapp_lookup_executor') AS lookup_is_super,
       (SELECT rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = 'whatsapp_lookup_executor') AS lookup_bypassrls,
-      (SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname = 'whatsapp_lookup_executor') AS lookup_can_login
+      (SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname = 'whatsapp_lookup_executor') AS lookup_can_login,
+      pg_has_role(current_user, 'auth_executor', 'MEMBER') AS migration_role_is_auth_member,
+      pg_has_role('app_user', 'auth_executor', 'MEMBER') AS app_user_is_auth_member,
+      (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = 'auth_executor') AS auth_is_super,
+      (SELECT rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = 'auth_executor') AS auth_bypassrls,
+      (SELECT rolcanlogin FROM pg_catalog.pg_roles WHERE rolname = 'auth_executor') AS auth_can_login,
+      pg_has_role('auth_app_user', 'auth_executor', 'MEMBER') AS auth_app_is_executor_member,
+      pg_has_role('auth_app_user', 'app_user', 'MEMBER') AS auth_app_is_app_user_member,
+      pg_has_role('app_user', 'auth_app_user', 'MEMBER') AS app_user_is_auth_app_member,
+      (SELECT rolsuper FROM pg_catalog.pg_roles WHERE rolname = 'auth_app_user') AS auth_app_is_super,
+      (SELECT rolbypassrls FROM pg_catalog.pg_roles WHERE rolname = 'auth_app_user') AS auth_app_bypassrls
   `);
 
   const row = res.rows[0];
@@ -93,6 +123,23 @@ export async function verifyRdsOwnershipPreconditions(client) {
   }
   if (row.lookup_is_super || row.lookup_bypassrls || row.lookup_can_login) {
     throw new Error('Security violation: whatsapp_lookup_executor has unexpected elevated privileges.');
+  }
+  if (row.migration_role_is_auth_member === false) {
+    throw new Error(
+      `Migration role "${row.migration_role}" is not a member of auth_executor; ALTER FUNCTION OWNER will fail on Amazon RDS.`,
+    );
+  }
+  if (row.app_user_is_auth_member) {
+    throw new Error('Security violation: app_user must NEVER be a member of auth_executor.');
+  }
+  if (row.auth_is_super || row.auth_bypassrls || row.auth_can_login) {
+    throw new Error('Security violation: auth_executor has unexpected elevated privileges.');
+  }
+  if (row.auth_app_is_executor_member || row.auth_app_is_app_user_member || row.app_user_is_auth_app_member) {
+    throw new Error('Security violation: auth_app_user must be strictly isolated from app_user and auth_executor.');
+  }
+  if (row.auth_app_is_super || row.auth_app_bypassrls) {
+    throw new Error('Security violation: auth_app_user has unexpected elevated privileges.');
   }
   return row;
 }
@@ -141,10 +188,10 @@ export async function bootstrapStagingDatabase(env = process.env, options = {}) 
     `);
     await client.query("SELECT set_config('app.bootstrap_app_user_pw', '', true)");
 
-    // Amazon RDS PostgreSQL ownership preflight for migration 002:
-    // Create the restricted lookup role and grant membership ONLY to the
+    // Amazon RDS PostgreSQL ownership preflight for migrations 002 and 005:
+    // Create the restricted executor roles and grant membership ONLY to the
     // migration principal (never to app_user) so rds_superuser can transfer
-    // ownership of resolve_whatsapp_institute() cleanly.
+    // ownership of SECURITY DEFINER functions cleanly.
     await client.query(`
       DO $$
       BEGIN
@@ -160,9 +207,52 @@ export async function bootstrapStagingDatabase(env = process.env, options = {}) 
             NOBYPASSRLS;
         END IF;
         EXECUTE format('GRANT whatsapp_lookup_executor TO %I', current_user);
+
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'auth_executor'
+        ) THEN
+          CREATE ROLE auth_executor
+            NOLOGIN
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOINHERIT
+            NOBYPASSRLS;
+        END IF;
+        EXECUTE format('GRANT auth_executor TO %I', current_user);
+
+        IF NOT EXISTS (
+          SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'auth_app_user'
+        ) THEN
+          CREATE ROLE auth_app_user
+            LOGIN
+            NOSUPERUSER
+            NOCREATEDB
+            NOCREATEROLE
+            NOINHERIT
+            NOBYPASSRLS;
+        END IF;
+        EXECUTE format('GRANT CONNECT ON DATABASE %I TO auth_app_user', current_database());
+        GRANT USAGE ON SCHEMA public TO auth_app_user;
       END
       $$;
     `);
+
+    // Set auth_app_user password transactionally without embedding the secret in SQL text.
+    await client.query("SELECT set_config('app.bootstrap_auth_app_user_pw', $1, true)", [
+      config.authAppUserPassword,
+    ]);
+    await client.query(`
+      DO $$
+      BEGIN
+        EXECUTE format(
+          'ALTER ROLE auth_app_user WITH PASSWORD %L',
+          current_setting('app.bootstrap_auth_app_user_pw', true)
+        );
+      END
+      $$;
+    `);
+    await client.query("SELECT set_config('app.bootstrap_auth_app_user_pw', '', true)");
 
     const preconditions = await verifyRdsOwnershipPreconditions(client);
     await client.query('COMMIT');
@@ -171,6 +261,8 @@ export async function bootstrapStagingDatabase(env = process.env, options = {}) 
     await client.query('ROLLBACK').catch(() => undefined);
     const safeMsg = sanitizeMigrationError(err instanceof Error ? err.message : String(err))
       .split(config.appUserPassword)
+      .join('[REDACTED_PASSWORD]')
+      .split(config.authAppUserPassword)
       .join('[REDACTED_PASSWORD]');
     throw new Error(`Staging bootstrap failed: ${safeMsg}`, { cause: err });
   } finally {

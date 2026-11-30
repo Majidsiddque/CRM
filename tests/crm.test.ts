@@ -1,8 +1,10 @@
+import type { AddressInfo } from 'node:net';
+import type { Server } from 'node:http';
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { createApp } from '../src/app.js';
 import pg from 'pg';
+import { createAuthenticatedTestUser, getTestAuthDatabaseUrl } from './helpers/testAuth.js';
 import { getTestDatabaseUrl } from './helpers/testDatabase.js';
-import type { Express } from 'express';
 
 const A = '11111111-1111-1111-1111-111111111111';
 const B = '22222222-2222-2222-2222-222222222222';
@@ -11,76 +13,57 @@ const pool = new pg.Pool({
   connectionString:
     getTestDatabaseUrl(),
 });
+const authPool = new pg.Pool({
+  connectionString: getTestAuthDatabaseUrl(),
+});
 
-let app: Express;
+let server: Server;
+let base = '';
+const tokens: Record<string, string> = {};
 
-beforeAll(() => {
-  app = createApp(pool);
+beforeAll(async () => {
+  const userA = await createAuthenticatedTestUser(authPool, A, 'ADMIN');
+  const userB = await createAuthenticatedTestUser(authPool, B, 'ADMIN');
+  tokens[A] = userA.accessToken;
+  tokens[B] = userB.accessToken;
+
+  server = createApp(pool, { authPool }).listen(0, '127.0.0.1');
+  await new Promise<void>((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 
 afterAll(async () => {
+  await new Promise((r) => server.close(r));
   await pool.end();
+  await authPool.end();
 });
 
-function req(
+async function req(
   method: string,
   path: string,
   instituteId: string,
   body?: unknown,
 ): Promise<{ status: number; data: unknown }> {
-  return new Promise((resolve) => {
-    // Extract route params from path (e.g., /api/students/123 -> { id: '123' })
-    const pathMatch = path.match(/^(.+?)\/([0-9a-f-]+)(?:\/(.+))?$/);
-    const params: Record<string, string> = {};
-    if (pathMatch && pathMatch[2]) {
-      params.id = pathMatch[2];
-    }
-
-    const request = {
-      method,
-      url: path,
-      headers: { 'x-institute-id': instituteId, 'content-type': 'application/json' },
-      body: body, // Add body property for express.json() middleware
-      header: (name: string) => request.headers[name.toLowerCase() as keyof typeof request.headers],
-      on: (event: string, handler: (chunk: Buffer) => void) => {
-        if (event === 'data') {
-          if (body) handler(Buffer.from(JSON.stringify(body)));
-        }
-        if (event === 'end') {
-          setTimeout(() => handler(Buffer.alloc(0)), 0);
-        }
-      },
-      params: params, // Add params for route parameters
-    };
-
-    const response = {
-      status: 200,
-      headers: {} as Record<string, string>,
-      statusCode: 200,
-      data: null as unknown,
-      status: (code: number) => {
-        response.statusCode = code;
-        return response;
-      },
-      json: (data: unknown) => {
-        response.data = data;
-        resolve({ status: response.statusCode, data });
-      },
-      send: () => {
-        resolve({ status: response.statusCode, data: response.data });
-      },
-      setHeader: (name: string, value: string) => {
-        response.headers[name] = value;
-      },
-      header: (name: string, value: string) => {
-        response.headers[name] = value;
-        return response;
-      },
-    };
-
-    // @ts-expect-error - simplified request/response for testing
-    app(request, response);
+  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const token = tokens[instituteId];
+  if (token) {
+    headers.authorization = `Bearer ${token}`;
+  }
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
+  const text = await res.text();
+  let data: unknown = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  return { status: res.status, data };
 }
 
 describe('Dashboard API', () => {
@@ -107,9 +90,9 @@ describe('Dashboard API', () => {
     expect(dataB).toBeDefined();
   });
 
-  it('requires valid institute ID header', async () => {
+  it('rejects unauthenticated requests', async () => {
     const { status } = await req('GET', '/api/dashboard', 'invalid-uuid');
-    expect(status).toBe(400);
+    expect(status).toBe(401);
   });
 });
 

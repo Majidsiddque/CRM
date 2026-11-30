@@ -15,12 +15,17 @@ import {
 } from '../scripts/run-migrations.mjs';
 
 describe('database migration runner (ordering, locking, and safety)', () => {
-  it('lists numbered migrations 001, 002, 003 in order and excludes _template.sql', async () => {
+  it('lists numbered migrations 001 through 008 in order and excludes _template.sql', async () => {
     const files = await listMigrationFiles();
     expect(files).toEqual([
       '001_tenant_table_helper.sql',
       '002_whatsapp_messaging_tables.sql',
       '003_message_status_events_internal_correlation.sql',
+      '004_user_authentication.sql',
+      '005_auth_security_definer.sql',
+      '006_auth_runtime_role_and_db_authz.sql',
+      '007_auth_login_challenges.sql',
+      '008_auth_login_challenge_hardening.sql',
     ]);
     expect(files).not.toContain('_template.sql');
   });
@@ -42,6 +47,11 @@ describe('database migration runner (ordering, locking, and safety)', () => {
               { version: '001_tenant_table_helper.sql' },
               { version: '002_whatsapp_messaging_tables.sql' },
               { version: '003_message_status_events_internal_correlation.sql' },
+              { version: '004_user_authentication.sql' },
+              { version: '005_auth_security_definer.sql' },
+              { version: '006_auth_runtime_role_and_db_authz.sql' },
+              { version: '007_auth_login_challenges.sql' },
+              { version: '008_auth_login_challenge_hardening.sql' },
             ],
           };
         }
@@ -58,7 +68,7 @@ describe('database migration runner (ordering, locking, and safety)', () => {
       createPool: () => pool,
     });
 
-    expect(result).toEqual({ total: 3, applied: [] });
+    expect(result).toEqual({ total: 8, applied: [] });
     expect(pool.connect).toHaveBeenCalledTimes(1);
     expect(queries[0]).toEqual({
       sql: 'SELECT pg_advisory_lock($1)',
@@ -138,8 +148,18 @@ describe('staging bootstrap safety and RDS ownership preconditions', () => {
     const valid = validateBootstrapConfig({
       MIGRATION_DATABASE_URL: 'postgres://admin:pw@rds.internal:5432/crm_staging',
       STAGING_APP_USER_PASSWORD: 'A-Strong-Random-Staging-Password-2026!',
+      STAGING_AUTH_APP_USER_PASSWORD: 'A-Distinct-Auth-Staging-Password-2026!',
     });
     expect(valid.databaseName).toBe('crm_staging');
+
+    // Rejects identical app_user and auth_app_user passwords
+    expect(() =>
+      validateBootstrapConfig({
+        MIGRATION_DATABASE_URL: 'postgres://admin:pw@rds.internal:5432/crm_staging',
+        STAGING_APP_USER_PASSWORD: 'Same-Strong-Password-2026!',
+        STAGING_AUTH_APP_USER_PASSWORD: 'Same-Strong-Password-2026!',
+      }),
+    ).toThrow(/must be distinct/);
   });
 
   it('verifies RDS ownership preconditions and blocks insecure role grants', async () => {
@@ -153,6 +173,11 @@ describe('staging bootstrap safety and RDS ownership preconditions', () => {
             lookup_is_super: false,
             lookup_bypassrls: false,
             lookup_can_login: false,
+            migration_role_is_auth_member: true,
+            app_user_is_auth_member: false,
+            auth_is_super: false,
+            auth_bypassrls: false,
+            auth_can_login: false,
           },
         ],
       })),
@@ -160,7 +185,32 @@ describe('staging bootstrap safety and RDS ownership preconditions', () => {
     await expect(verifyRdsOwnershipPreconditions(okClient)).resolves.toMatchObject({
       migration_role_is_member: true,
       app_user_is_member: false,
+      migration_role_is_auth_member: true,
+      app_user_is_auth_member: false,
     });
+
+    const leakedAuthExecutorClient = {
+      query: vi.fn(async () => ({
+        rows: [
+          {
+            migration_role: 'rds_admin',
+            migration_role_is_member: true,
+            app_user_is_member: false,
+            lookup_is_super: false,
+            lookup_bypassrls: false,
+            lookup_can_login: false,
+            migration_role_is_auth_member: true,
+            app_user_is_auth_member: true,
+            auth_is_super: false,
+            auth_bypassrls: false,
+            auth_can_login: false,
+          },
+        ],
+      })),
+    };
+    await expect(verifyRdsOwnershipPreconditions(leakedAuthExecutorClient)).rejects.toThrow(
+      /app_user must NEVER be a member of auth_executor/,
+    );
 
     const missingMembershipClient = {
       query: vi.fn(async () => ({
@@ -223,6 +273,7 @@ describe('staging bootstrap safety and RDS ownership preconditions', () => {
         {
           MIGRATION_DATABASE_URL: 'postgres://rds_admin:MasterSecret@rds.internal:5432/crm_staging',
           STAGING_APP_USER_PASSWORD: secretPw,
+          STAGING_AUTH_APP_USER_PASSWORD: 'Distinct-Ultra-Secret-Auth-Pw-2026!',
         },
         { createPool: () => pool },
       );

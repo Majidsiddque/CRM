@@ -2,6 +2,7 @@ import { createHash, createHmac, randomUUID } from 'node:crypto';
 import express from 'express';
 import type { Router } from 'express';
 import type pg from 'pg';
+import { requireOps } from './auth/middleware.js';
 
 const sha = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
 const hmac = (key: Buffer | string, value: string) => createHmac('sha256', key).update(value).digest();
@@ -42,14 +43,6 @@ function signedUrl(method: 'GET', key: string, expires: number): string {
 
 export function videoRoutes(pool: pg.Pool): Router {
   const r = express.Router();
-  const requireOps = (req: express.Request, res: express.Response): boolean => {
-    const token = process.env.OPS_TOKEN;
-    if (!token || req.header('x-ops-token') !== token) {
-      res.status(401).json({ error: 'valid x-ops-token required' });
-      return false;
-    }
-    return true;
-  };
   r.post('/api/videos', (req, res, next) => requireOps(req, res) ? next() : undefined,
     express.raw({ type: () => true, limit: '50mb', inflate: false }), async (req, res) => {
     let c: pg.PoolClient | undefined;
