@@ -44,7 +44,7 @@ A production-ready multi-tenant CRM system with secure payment processing and co
 
 2. **Configure environment** - Create `.env` file:
    ```bash
-   DATABASE_URL=postgres://app_user:change_me@127.0.0.1:55432/postgres
+   DATABASE_URL=postgres://app_user:change_me@127.0.0.1:55433/postgres
    PORT=3000
    
    # Razorpay TEST mode credentials

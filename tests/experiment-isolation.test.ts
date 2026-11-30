@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 
 const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55432/postgres',
+  connectionString: process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55433/postgres',
 });
 const sharedTables = ['raw_punches', 'punches', 'processed_raw_punches', 'storage_usage', 'video_objects', 'jobs', 'failed_jobs'];
 const oldOpsToken = process.env.OPS_TOKEN;
