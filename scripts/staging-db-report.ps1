@@ -50,8 +50,8 @@ try {
   if ($LASTEXITCODE -ne 0) { throw 'Could not inspect the report task.' }
   $details = $detailsJson | ConvertFrom-Json
   Write-Output "Report task exit code: $($details.exitCode)"
-  if (-not $details.logStream) { throw "Report task stopped without a log stream: $($details.reason)" }
-  & aws logs get-log-events --log-group-name "/ecs/$Name-backend" --log-stream-name $details.logStream `
+  $logStream = "backend/backend/" + $taskArn.Split('/')[-1]
+  & aws logs get-log-events --log-group-name "/ecs/$Name-backend" --log-stream-name $logStream `
     --region $Region --query 'events[].message' --output text
   if ($LASTEXITCODE -ne 0) { throw 'Could not read the staging report output.' }
   if ($details.exitCode -ne 0) { throw "Report task failed: $($details.reason)" }
