@@ -151,7 +151,7 @@ data "aws_iam_policy_document" "application_secret_read" {
     actions = startswith(var.application_db_secret_arn, "arn:aws:ssm:") ? [
       "ssm:GetParameters",
       "ssm:GetParameter",
-    ] : [
+      ] : [
       "secretsmanager:GetSecretValue",
     ]
     resources = [var.application_db_secret_arn]
@@ -194,7 +194,7 @@ data "aws_iam_policy_document" "migration_secret_read" {
     actions = startswith(var.migration_db_secret_arn, "arn:aws:ssm:") ? [
       "ssm:GetParameters",
       "ssm:GetParameter",
-    ] : [
+      ] : [
       "secretsmanager:GetSecretValue",
     ]
     resources = [var.migration_db_secret_arn]
