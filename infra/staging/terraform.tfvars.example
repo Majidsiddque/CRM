@@ -2,3 +2,7 @@ github_repo   = "your-org/CRM"
 budget_emails = ["you@example.com"]
 # monthly_budget_usd = 30
 # create_github_oidc_provider = false   # if your AWS account already has one
+# application_db_secret_arn = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:crm-staging/app-db-url-xxxxxx"
+# application_db_secret_kms_key_arn = "arn:aws:kms:ap-south-1:123456789012:key/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+# migration_db_secret_arn = "arn:aws:secretsmanager:ap-south-1:123456789012:secret:crm-staging/migration-db-url-xxxxxx"
+# migration_db_secret_kms_key_arn = "arn:aws:kms:ap-south-1:123456789012:key/xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"

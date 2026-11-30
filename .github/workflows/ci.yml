@@ -139,8 +139,13 @@ jobs:
 
       - name: Register new task definition revision
         run: |
+          set -euo pipefail
           aws ecs describe-task-definition --task-definition "${NAME}-backend" \
             --query taskDefinition > current.json
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "DATABASE_URL" and (.valueFrom | length > 0))' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required DATABASE_URL secret. Set application_db_secret_arn in infra/staging and apply Terraform."
+            exit 1
+          fi
           jq --arg img "$IMAGE" '
             del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
                 .compatibilities, .registeredAt, .registeredBy)
@@ -148,6 +153,71 @@ jobs:
           ARN=$(aws ecs register-task-definition --cli-input-json file://next.json \
             --query taskDefinition.taskDefinitionArn --output text)
           echo "TASK_DEF_ARN=$ARN" >> "$GITHUB_ENV"
+
+      - name: Register migration task definition revision
+        run: |
+          set -euo pipefail
+          aws ecs describe-task-definition --task-definition "${NAME}-migrate" \
+            --query taskDefinition > current-migrate.json
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "MIGRATION_DATABASE_URL" and (.valueFrom | length > 0))' current-migrate.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-migrate is missing the required MIGRATION_DATABASE_URL secret. Set migration_db_secret_arn in infra/staging and apply Terraform."
+            exit 1
+          fi
+          jq --arg img "$IMAGE" '
+            del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+                .compatibilities, .registeredAt, .registeredBy)
+            | .containerDefinitions[0].image = $img
+            | .containerDefinitions[0].command = ["node", "scripts/run-migrations.mjs"]' \
+            current-migrate.json > next-migrate.json
+          MIGRATE_ARN=$(aws ecs register-task-definition --cli-input-json file://next-migrate.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "MIGRATE_TASK_DEF_ARN=$MIGRATE_ARN" >> "$GITHUB_ENV"
+
+      # Runs numbered migrations (001, 002, 003, ...) once in a dedicated Fargate
+      # task before the application service is updated. Any failure stops deploy.
+      - name: Run one-off staging database migration task
+        run: |
+          set -euo pipefail
+          NET_CFG=$(aws ecs describe-services \
+            --cluster "$NAME" \
+            --services "${NAME}-backend" \
+            --query 'services[0].networkConfiguration' \
+            --output json)
+          if [ -z "$NET_CFG" ] || [ "$NET_CFG" = "null" ]; then
+            echo "::error::Could not read networkConfiguration from ECS service ${NAME}-backend."
+            exit 1
+          fi
+
+          RUN_OUT=$(aws ecs run-task \
+            --cluster "$NAME" \
+            --launch-type FARGATE \
+            --task-definition "$MIGRATE_TASK_DEF_ARN" \
+            --network-configuration "$NET_CFG" \
+            --count 1 \
+            --output json)
+
+          FAILURE_COUNT=$(echo "$RUN_OUT" | jq '.failures | length')
+          TASK_ARN=$(echo "$RUN_OUT" | jq -r '.tasks[0].taskArn // empty')
+          if [ "$FAILURE_COUNT" -gt 0 ] || [ -z "$TASK_ARN" ]; then
+            echo "::error::Failed to launch migration ECS task."
+            echo "$RUN_OUT" | jq -c '.failures'
+            exit 1
+          fi
+
+          echo "Migration task started: $TASK_ARN"
+          aws ecs wait tasks-stopped --cluster "$NAME" --tasks "$TASK_ARN"
+
+          DESC=$(aws ecs describe-tasks --cluster "$NAME" --tasks "$TASK_ARN" --output json)
+          STOP_CODE=$(echo "$DESC" | jq -r '.tasks[0].stopCode // "unknown"')
+          STOPPED_REASON=$(echo "$DESC" | jq -r '.tasks[0].stoppedReason // "none"')
+          EXIT_CODE=$(echo "$DESC" | jq -r '(.tasks[0].containers[] | select(.name == "migrate") | .exitCode) // "null"')
+          CONTAINER_REASON=$(echo "$DESC" | jq -r '(.tasks[0].containers[] | select(.name == "migrate") | .reason) // "none"')
+
+          echo "Migration task stopped (stopCode=${STOP_CODE}, exitCode=${EXIT_CODE})."
+          if [ "$EXIT_CODE" != "0" ]; then
+            echo "::error::Staging migration task failed (exitCode=${EXIT_CODE}, stopCode=${STOP_CODE}, stoppedReason=${STOPPED_REASON}, containerReason=${CONTAINER_REASON}). Aborting deployment before updating ${NAME}-backend. Inspect CloudWatch log group /ecs/${NAME}-backend (stream prefix: migrate)."
+            exit 1
+          fi
 
       - name: Deploy to ECS and wait until stable
         run: |

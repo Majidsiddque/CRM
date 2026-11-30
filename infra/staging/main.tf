@@ -144,6 +144,78 @@ resource "aws_iam_role_policy_attachment" "task_execution" {
   policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
 }
 
+data "aws_iam_policy_document" "application_secret_read" {
+  count = var.application_db_secret_arn != "" ? 1 : 0
+
+  statement {
+    actions = startswith(var.application_db_secret_arn, "arn:aws:ssm:") ? [
+      "ssm:GetParameters",
+      "ssm:GetParameter",
+    ] : [
+      "secretsmanager:GetSecretValue",
+    ]
+    resources = [var.application_db_secret_arn]
+  }
+
+  dynamic "statement" {
+    for_each = var.application_db_secret_kms_key_arn != "" ? [1] : []
+    content {
+      actions   = ["kms:Decrypt"]
+      resources = [var.application_db_secret_kms_key_arn]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "application_secret_read" {
+  count  = var.application_db_secret_arn != "" ? 1 : 0
+  name   = "${var.name}-application-secret-read"
+  role   = aws_iam_role.task_execution.id
+  policy = data.aws_iam_policy_document.application_secret_read[0].json
+}
+
+# Dedicated execution role for the one-off migration task. Isolates
+# MIGRATION_DATABASE_URL secret access away from the backend web execution role.
+resource "aws_iam_role" "migrate_task_execution" {
+  count              = var.migration_db_secret_arn != "" ? 1 : 0
+  name               = "${var.name}-migrate-task-execution"
+  assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
+}
+
+resource "aws_iam_role_policy_attachment" "migrate_task_execution" {
+  count      = var.migration_db_secret_arn != "" ? 1 : 0
+  role       = aws_iam_role.migrate_task_execution[0].name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+}
+
+data "aws_iam_policy_document" "migration_secret_read" {
+  count = var.migration_db_secret_arn != "" ? 1 : 0
+
+  statement {
+    actions = startswith(var.migration_db_secret_arn, "arn:aws:ssm:") ? [
+      "ssm:GetParameters",
+      "ssm:GetParameter",
+    ] : [
+      "secretsmanager:GetSecretValue",
+    ]
+    resources = [var.migration_db_secret_arn]
+  }
+
+  dynamic "statement" {
+    for_each = var.migration_db_secret_kms_key_arn != "" ? [1] : []
+    content {
+      actions   = ["kms:Decrypt"]
+      resources = [var.migration_db_secret_kms_key_arn]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "migration_secret_read" {
+  count  = var.migration_db_secret_arn != "" ? 1 : 0
+  name   = "${var.name}-migration-secret-read"
+  role   = aws_iam_role.migrate_task_execution[0].id
+  policy = data.aws_iam_policy_document.migration_secret_read[0].json
+}
+
 resource "aws_iam_role" "task" {
   name               = "${var.name}-task"
   assume_role_policy = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -161,18 +233,64 @@ resource "aws_ecs_task_definition" "backend" {
   execution_role_arn       = aws_iam_role.task_execution.arn
   task_role_arn            = aws_iam_role.task.arn
 
+  container_definitions = jsonencode([merge(
+    {
+      name         = "backend"
+      image        = "${aws_ecr_repository.backend.repository_url}:bootstrap"
+      essential    = true
+      portMappings = [{ containerPort = 3000, protocol = "tcp" }]
+      environment  = [{ name = "PORT", value = "3000" }]
+      logConfiguration = {
+        logDriver = "awslogs"
+        options = {
+          awslogs-group         = aws_cloudwatch_log_group.backend.name
+          awslogs-region        = var.region
+          awslogs-stream-prefix = "backend"
+        }
+      }
+    },
+    var.application_db_secret_arn != "" ? {
+      secrets = [{
+        name      = "DATABASE_URL"
+        valueFrom = var.application_db_secret_arn
+      }]
+    } : {},
+  )])
+
+  lifecycle {
+    ignore_changes = [container_definitions]
+  }
+}
+
+# Dedicated one-off migration task definition. Provisioned ONLY when
+# migration_db_secret_arn is configured so an incomplete task definition without
+# MIGRATION_DATABASE_URL can never exist. Uses the dedicated migration execution
+# role (isolated from backend web replicas) and runs `node scripts/run-migrations.mjs`.
+resource "aws_ecs_task_definition" "migrate" {
+  count                    = var.migration_db_secret_arn != "" ? 1 : 0
+  family                   = "${var.name}-migrate"
+  requires_compatibilities = ["FARGATE"]
+  network_mode             = "awsvpc"
+  cpu                      = var.cpu
+  memory                   = var.memory
+  execution_role_arn       = aws_iam_role.migrate_task_execution[0].arn
+  task_role_arn            = aws_iam_role.task.arn
+
   container_definitions = jsonencode([{
-    name         = "backend"
-    image        = "${aws_ecr_repository.backend.repository_url}:bootstrap"
-    essential    = true
-    portMappings = [{ containerPort = 3000, protocol = "tcp" }]
-    environment  = [{ name = "PORT", value = "3000" }]
+    name      = "migrate"
+    image     = "${aws_ecr_repository.backend.repository_url}:bootstrap"
+    essential = true
+    command   = ["node", "scripts/run-migrations.mjs"]
+    secrets = [{
+      name      = "MIGRATION_DATABASE_URL"
+      valueFrom = var.migration_db_secret_arn
+    }]
     logConfiguration = {
       logDriver = "awslogs"
       options = {
         awslogs-group         = aws_cloudwatch_log_group.backend.name
         awslogs-region        = var.region
-        awslogs-stream-prefix = "backend"
+        awslogs-stream-prefix = "migrate"
       }
     }
   }])
@@ -281,8 +399,24 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = [aws_ecs_service.backend.id]
   }
   statement {
-    actions   = ["iam:PassRole"]
-    resources = [aws_iam_role.task_execution.arn, aws_iam_role.task.arn]
+    actions   = ["ecs:RunTask"]
+    resources = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:task-definition/${var.name}-migrate:*"]
+    condition {
+      test     = "ArnEquals"
+      variable = "ecs:cluster"
+      values   = [aws_ecs_cluster.this.arn]
+    }
+  }
+  statement {
+    actions   = ["ecs:DescribeTasks"]
+    resources = ["arn:aws:ecs:${var.region}:${data.aws_caller_identity.me.account_id}:task/${var.name}/*"]
+  }
+  statement {
+    actions = ["iam:PassRole"]
+    resources = concat(
+      [aws_iam_role.task_execution.arn, aws_iam_role.task.arn],
+      var.migration_db_secret_arn != "" ? [aws_iam_role.migrate_task_execution[0].arn] : [],
+    )
   }
 }
 
