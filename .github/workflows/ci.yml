@@ -31,8 +31,13 @@ jobs:
     env:
       PGPASSWORD: pg
       DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
+      AUTH_DATABASE_URL: postgres://auth_app_user:auth_test_pw@localhost:5432/crm_test
       # Tests refuse to run unless this matches the exact allowlist in tests/helpers/testDatabase.ts.
       TEST_DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
+      TEST_AUTH_DATABASE_URL: postgres://auth_app_user:auth_test_pw@localhost:5432/crm_test
+      AUTH_JWT_SECRET: ci-only-test-jwt-secret-at-least-32-bytes-long-0001
+      AUTH_JWT_ISSUER: crm-api
+      AUTH_JWT_AUDIENCE: crm-client
 
     steps:
       - name: Checkout code
@@ -59,7 +64,9 @@ jobs:
           psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/schema.sql
 
       - name: Apply database migrations
-        run: node scripts/run-migrations.mjs
+        run: |
+          node scripts/run-migrations.mjs
+          psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -c "ALTER ROLE auth_app_user WITH PASSWORD 'auth_test_pw';"
         env:
           MIGRATION_DATABASE_URL: postgres://postgres:pg@localhost:5432/crm_test
 
@@ -146,6 +153,22 @@ jobs:
             echo "::error::Task definition ${NAME}-backend is missing the required DATABASE_URL secret. Set application_db_secret_arn in infra/staging and apply Terraform."
             exit 1
           fi
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "AUTH_DATABASE_URL" and (.valueFrom | length > 0))' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required AUTH_DATABASE_URL secret. Set auth_db_secret_arn in infra/staging and apply Terraform."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "AUTH_JWT_SECRET" and (.valueFrom | length > 0))' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required AUTH_JWT_SECRET secret. Set auth_jwt_secret_arn in infra/staging and apply Terraform."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].environment[]?; .name == "NODE_ENV" and .value == "production")' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing NODE_ENV=production. Apply updated infra/staging Terraform so Secure cookies and production guards are active."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].environment[]?; .name == "AUTH_ALLOWED_ORIGINS" and (.value | test("^https://[^*]+$")))' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing an explicit HTTPS AUTH_ALLOWED_ORIGINS value (wildcards forbidden). Set auth_allowed_origins in infra/staging and apply Terraform."
+            exit 1
+          fi
           jq --arg img "$IMAGE" '
             del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
                 .compatibilities, .registeredAt, .registeredBy)
@@ -226,10 +249,22 @@ jobs:
           aws ecs wait services-stable --cluster "$NAME" --services "${NAME}-backend"
 
       - name: Check the health address answers "running"
+        env:
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: |
-          DNS=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
-            --query 'LoadBalancers[0].DNSName' --output text)
-          echo "Checking http://$DNS/health"
-          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
-            "http://$DNS/health" | tee health.json
-          grep -q '"status":"running"' health.json
+          set -euo pipefail
+          if [ -n "$STAGING_BASE_URL" ]; then
+            echo "Checking ${STAGING_BASE_URL}/health over HTTPS"
+            curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
+              "${STAGING_BASE_URL}/health" | tee health.json
+            grep -q '"status":"running"' health.json
+          else
+            DNS=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
+              --query 'LoadBalancers[0].DNSName' --output text)
+            echo "STAGING_BASE_URL not set; verifying HTTP->HTTPS 301 redirect on http://$DNS/health"
+            STATUS=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://$DNS/health")
+            if [ "$STATUS" != "301" ]; then
+              echo "::error::Expected HTTP 301 redirect to HTTPS on http://$DNS/health, got ${STATUS}"
+              exit 1
+            fi
+          fi

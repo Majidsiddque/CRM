@@ -46,12 +46,18 @@ resource "aws_cloudwatch_log_group" "backend" {
 # ---- Security groups ----
 resource "aws_security_group" "alb" {
   name        = "${var.name}-alb"
-  description = "Public HTTP into the load balancer"
+  description = "Public HTTP (redirect) and HTTPS into the load balancer"
   vpc_id      = data.aws_vpc.default.id
 
   ingress {
     from_port   = 80
     to_port     = 80
+    protocol    = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port   = 443
+    to_port     = 443
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
@@ -114,6 +120,23 @@ resource "aws_lb_listener" "http" {
   port              = 80
   protocol          = "HTTP"
   default_action {
+    type = "redirect"
+    redirect {
+      port        = "443"
+      protocol    = "HTTPS"
+      status_code = "HTTP_301"
+    }
+  }
+}
+
+resource "aws_lb_listener" "https" {
+  load_balancer_arn = aws_lb.backend.arn
+  port              = 443
+  protocol          = "HTTPS"
+  ssl_policy        = var.alb_ssl_policy
+  certificate_arn   = var.acm_certificate_arn
+
+  default_action {
     type             = "forward"
     target_group_arn = aws_lb_target_group.backend.arn
   }
@@ -171,6 +194,64 @@ resource "aws_iam_role_policy" "application_secret_read" {
   name   = "${var.name}-application-secret-read"
   role   = aws_iam_role.task_execution.id
   policy = data.aws_iam_policy_document.application_secret_read[0].json
+}
+
+data "aws_iam_policy_document" "auth_db_secret_read" {
+  count = var.auth_db_secret_arn != "" ? 1 : 0
+
+  statement {
+    actions = startswith(var.auth_db_secret_arn, "arn:aws:ssm:") ? [
+      "ssm:GetParameters",
+      "ssm:GetParameter",
+      ] : [
+      "secretsmanager:GetSecretValue",
+    ]
+    resources = [var.auth_db_secret_arn]
+  }
+
+  dynamic "statement" {
+    for_each = var.auth_db_secret_kms_key_arn != "" ? [1] : []
+    content {
+      actions   = ["kms:Decrypt"]
+      resources = [var.auth_db_secret_kms_key_arn]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "auth_db_secret_read" {
+  count  = var.auth_db_secret_arn != "" ? 1 : 0
+  name   = "${var.name}-auth-db-secret-read"
+  role   = aws_iam_role.task_execution.id
+  policy = data.aws_iam_policy_document.auth_db_secret_read[0].json
+}
+
+data "aws_iam_policy_document" "auth_jwt_secret_read" {
+  count = var.auth_jwt_secret_arn != "" ? 1 : 0
+
+  statement {
+    actions = startswith(var.auth_jwt_secret_arn, "arn:aws:ssm:") ? [
+      "ssm:GetParameters",
+      "ssm:GetParameter",
+      ] : [
+      "secretsmanager:GetSecretValue",
+    ]
+    resources = [var.auth_jwt_secret_arn]
+  }
+
+  dynamic "statement" {
+    for_each = var.auth_jwt_secret_kms_key_arn != "" ? [1] : []
+    content {
+      actions   = ["kms:Decrypt"]
+      resources = [var.auth_jwt_secret_kms_key_arn]
+    }
+  }
+}
+
+resource "aws_iam_role_policy" "auth_jwt_secret_read" {
+  count  = var.auth_jwt_secret_arn != "" ? 1 : 0
+  name   = "${var.name}-auth-jwt-secret-read"
+  role   = aws_iam_role.task_execution.id
+  policy = data.aws_iam_policy_document.auth_jwt_secret_read[0].json
 }
 
 # Dedicated execution role for the one-off migration task. Isolates
@@ -239,7 +320,13 @@ resource "aws_ecs_task_definition" "backend" {
       image        = "${aws_ecr_repository.backend.repository_url}:bootstrap"
       essential    = true
       portMappings = [{ containerPort = 3000, protocol = "tcp" }]
-      environment  = [{ name = "PORT", value = "3000" }]
+      environment = [
+        { name = "PORT", value = "3000" },
+        { name = "NODE_ENV", value = "production" },
+        { name = "AUTH_ALLOWED_ORIGINS", value = join(",", var.auth_allowed_origins) },
+        { name = "AUTH_JWT_ISSUER", value = var.auth_jwt_issuer },
+        { name = "AUTH_JWT_AUDIENCE", value = var.auth_jwt_audience },
+      ]
       logConfiguration = {
         logDriver = "awslogs"
         options = {
@@ -249,11 +336,34 @@ resource "aws_ecs_task_definition" "backend" {
         }
       }
     },
-    var.application_db_secret_arn != "" ? {
-      secrets = [{
+    length(concat(
+      var.application_db_secret_arn != "" ? [{
         name      = "DATABASE_URL"
         valueFrom = var.application_db_secret_arn
-      }]
+      }] : [],
+      var.auth_db_secret_arn != "" ? [{
+        name      = "AUTH_DATABASE_URL"
+        valueFrom = var.auth_db_secret_arn
+      }] : [],
+      var.auth_jwt_secret_arn != "" ? [{
+        name      = "AUTH_JWT_SECRET"
+        valueFrom = var.auth_jwt_secret_arn
+      }] : [],
+      )) > 0 ? {
+      secrets = concat(
+        var.application_db_secret_arn != "" ? [{
+          name      = "DATABASE_URL"
+          valueFrom = var.application_db_secret_arn
+        }] : [],
+        var.auth_db_secret_arn != "" ? [{
+          name      = "AUTH_DATABASE_URL"
+          valueFrom = var.auth_db_secret_arn
+        }] : [],
+        var.auth_jwt_secret_arn != "" ? [{
+          name      = "AUTH_JWT_SECRET"
+          valueFrom = var.auth_jwt_secret_arn
+        }] : [],
+      )
     } : {},
   )])
 
@@ -331,7 +441,7 @@ resource "aws_ecs_service" "backend" {
     ignore_changes = [task_definition]
   }
 
-  depends_on = [aws_lb_listener.http]
+  depends_on = [aws_lb_listener.http, aws_lb_listener.https]
 }
 
 # ---- GitHub Actions deploys with short-lived credentials (no stored AWS keys) ----

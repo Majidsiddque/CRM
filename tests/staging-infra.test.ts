@@ -22,6 +22,24 @@ describe('staging ECS migration infrastructure security invariants', () => {
       /data "aws_iam_policy_document" "application_secret_read"[\s\S]*?for_each\s*=\s*var\.application_db_secret_kms_key_arn != "" \? \[1\] : \[\][\s\S]*?actions\s*=\s*\["kms:Decrypt"\][\s\S]*?resources\s*=\s*\[var\.application_db_secret_kms_key_arn\]/,
     );
     expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required DATABASE_URL secret');
+    expect(varsTf).toContain('variable "auth_db_secret_arn"');
+    expect(varsTf).toContain('variable "auth_db_secret_kms_key_arn"');
+    expect(mainTf).toMatch(
+      /resource "aws_ecs_task_definition" "backend"[\s\S]*?name\s*=\s*"AUTH_DATABASE_URL"[\s\S]*?valueFrom\s*=\s*var\.auth_db_secret_arn/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_iam_role_policy" "auth_db_secret_read"[\s\S]*?role\s*=\s*aws_iam_role\.task_execution\.id/,
+    );
+    expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required AUTH_DATABASE_URL secret');
+    expect(varsTf).toContain('variable "auth_jwt_secret_arn"');
+    expect(varsTf).toContain('variable "auth_jwt_secret_kms_key_arn"');
+    expect(mainTf).toMatch(
+      /resource "aws_ecs_task_definition" "backend"[\s\S]*?name\s*=\s*"AUTH_JWT_SECRET"[\s\S]*?valueFrom\s*=\s*var\.auth_jwt_secret_arn/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_iam_role_policy" "auth_jwt_secret_read"[\s\S]*?role\s*=\s*aws_iam_role\.task_execution\.id/,
+    );
+    expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required AUTH_JWT_SECRET secret');
   });
 
   it('provisions the migrate task definition only when migration_db_secret_arn is configured', () => {
@@ -82,5 +100,32 @@ describe('staging ECS migration infrastructure security invariants', () => {
     expect(ciYml).toContain('if [ "$EXIT_CODE" != "0" ]');
     expect(dockerfile).toContain('COPY scripts/run-migrations.mjs ./scripts/run-migrations.mjs');
     expect(dockerfile).toContain('COPY db/migrations ./db/migrations');
+  });
+
+  it('enforces HTTPS ALB listener, HTTP->HTTPS redirect, ALB-only backend SG, NODE_ENV=production, and explicit HTTPS origins', () => {
+    expect(varsTf).toContain('variable "acm_certificate_arn"');
+    expect(varsTf).toContain('variable "alb_ssl_policy"');
+    expect(varsTf).toContain('ELBSecurityPolicy-TLS13-1-2-2021-06');
+    expect(varsTf).toContain('variable "auth_allowed_origins"');
+    expect(varsTf).toContain('!strcontains(o, "*")');
+
+    expect(mainTf).toMatch(
+      /resource "aws_lb_listener" "http"[\s\S]*?type\s*=\s*"redirect"[\s\S]*?port\s*=\s*"443"[\s\S]*?protocol\s*=\s*"HTTPS"[\s\S]*?status_code\s*=\s*"HTTP_301"/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_lb_listener" "https"[\s\S]*?port\s*=\s*443[\s\S]*?protocol\s*=\s*"HTTPS"[\s\S]*?ssl_policy\s*=\s*var\.alb_ssl_policy[\s\S]*?certificate_arn\s*=\s*var\.acm_certificate_arn/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_security_group" "backend"[\s\S]*?from_port\s*=\s*3000[\s\S]*?to_port\s*=\s*3000[\s\S]*?security_groups\s*=\s*\[aws_security_group\.alb\.id\]/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_ecs_task_definition" "backend"[\s\S]*?name\s*=\s*"NODE_ENV",\s*value\s*=\s*"production"/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_ecs_task_definition" "backend"[\s\S]*?name\s*=\s*"AUTH_ALLOWED_ORIGINS",\s*value\s*=\s*join\(",", var\.auth_allowed_origins\)/,
+    );
+
+    expect(ciYml).toContain('Task definition ${NAME}-backend is missing NODE_ENV=production');
+    expect(ciYml).toContain('Task definition ${NAME}-backend is missing an explicit HTTPS AUTH_ALLOWED_ORIGINS value');
   });
 });

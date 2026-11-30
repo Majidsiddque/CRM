@@ -31,7 +31,15 @@ Roughly: ALB ≈ $18–20/month + Fargate 0.25 vCPU ≈ $9/month + small logs/EC
 
 ## Notes
 
-* HTTP only (no domain/certificate yet). Add an ACM certificate + 443 listener when a domain exists.
+* **HTTPS / TLS (Required):** The ALB terminates TLS on port `443` using an ACM certificate (`acm_certificate_arn`) and `ELBSecurityPolicy-TLS13-1-2-2021-06`, and redirects all HTTP port `80` traffic to HTTPS (`301`). The backend security group accepts port `3000` **only** from `aws_security_group.alb`.
+* **ACM Certificate & DNS Setup (One-Time Prerequisites):**
+  1. In **AWS Certificate Manager (ACM)** in the staging region (`ap-south-1`), request a public certificate for your staging domain (e.g., `staging.crm.example.com`) using **DNS validation**.
+  2. Create the validation CNAME record provided by ACM in your DNS provider (Route 53 or external DNS) and wait until the certificate status is **`ISSUED`**.
+  3. Set `acm_certificate_arn` and `auth_allowed_origins = ["https://staging.crm.example.com"]` (explicit HTTPS origin, no wildcards) in `infra/staging/terraform.tfvars`, then run `terraform apply` (if `aws_ecs_task_definition.backend` already exists, include `-replace='aws_ecs_task_definition.backend'` once so `NODE_ENV=production` and `AUTH_ALLOWED_ORIGINS` are applied).
+  4. Create the application DNS record pointing `staging.crm.example.com` to the ALB:
+     - **Route 53:** Create an `A` (Alias) record targeting Terraform outputs `alb_dns_name` and `alb_zone_id`.
+     - **External DNS:** Create a `CNAME` record targeting Terraform output `alb_dns_name`.
+  5. Set the GitHub repository variable `STAGING_BASE_URL` = `https://staging.crm.example.com` so the post-deploy CI check verifies `GET https://staging.crm.example.com/health` over HTTPS.
 * The first deploy is the first time a real image exists; until then ECS shows failing tasks – expected.
 * Move Terraform state to an S3 bucket before more than one person applies.
 * If the AWS account already has a GitHub OIDC provider, set `create_github_oidc_provider = false`.
@@ -106,11 +114,12 @@ Before the first staging deployment:
    ```bash
    export MIGRATION_DATABASE_URL="postgres://<rds_master_user>:<rds_master_password>@<rds_host>:5432/<staging_db_name>"
    export STAGING_APP_USER_PASSWORD="<strong-random-password-at-least-16-chars>"
+   export STAGING_AUTH_APP_USER_PASSWORD="<distinct-strong-random-password-at-least-16-chars>"
    node scripts/bootstrap-staging-db.mjs
-   unset MIGRATION_DATABASE_URL STAGING_APP_USER_PASSWORD
+   unset MIGRATION_DATABASE_URL STAGING_APP_USER_PASSWORD STAGING_AUTH_APP_USER_PASSWORD
    ```
-   This applies `db/schema.sql`, immediately rotates `app_user`'s password without logging it, grants `CONNECT` on the actual target database name, creates `whatsapp_lookup_executor` (`NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT`), and grants `whatsapp_lookup_executor` membership **only** to the migration principal (`CURRENT_USER`, never `app_user`) so Amazon RDS `rds_superuser` can execute `ALTER FUNCTION public.resolve_whatsapp_institute(TEXT) OWNER TO whatsapp_lookup_executor` in migration `002`.
-3. Store `MIGRATION_DATABASE_URL` and `DATABASE_URL` (`app_user`) in AWS Secrets Manager (or SSM Parameter Store).
+   This applies `db/schema.sql`, rotates `app_user`'s password and sets a distinct password for `auth_app_user` without logging either, grants `CONNECT` on the target database, creates `whatsapp_lookup_executor` and `auth_executor` (`NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT`), and grants membership **only** to the migration principal (`CURRENT_USER`, never `app_user` or `auth_app_user`).
+3. Store `MIGRATION_DATABASE_URL`, `DATABASE_URL` (`app_user`), `AUTH_DATABASE_URL` (`auth_app_user`), and `AUTH_JWT_SECRET` as separate secrets in AWS Secrets Manager (or SSM Parameter Store). Set `application_db_secret_arn`, `auth_db_secret_arn`, `auth_jwt_secret_arn`, and `migration_db_secret_arn` in `infra/staging/terraform.tfvars`.
 4. Set `migration_db_secret_arn` (and `migration_db_secret_kms_key_arn` if using a CMK) in `infra/staging/terraform.tfvars` and run `terraform init && terraform validate && terraform plan && terraform apply`.
 5. **Verify directly on Amazon RDS PostgreSQL:** Confirm the role membership preflight query succeeds (`pg_has_role(current_user, 'whatsapp_lookup_executor', 'MEMBER') = true` and `pg_has_role('app_user', 'whatsapp_lookup_executor', 'MEMBER') = false`) and that the first `deploy-staging` run applies `001`–`003` cleanly with exit code `0`.
 
