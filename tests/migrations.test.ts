@@ -260,6 +260,29 @@ describe('status event schema and orphan correlation', () => {
       expect(stored.rowCount).toBe(5);
     });
   });
+
+  it('enforces correlation check constraint and indexes message_id for internal events', async () => {
+    const idx = await pool.query(
+      `SELECT indexname
+         FROM pg_catalog.pg_indexes
+        WHERE schemaname = 'public'
+          AND tablename = 'message_status_events'
+          AND indexname = 'idx_message_status_events_message_id'`,
+    );
+    expect(idx.rowCount).toBe(1);
+
+    await asInstitute(pool, A, async (c) => {
+      // Rejects an event that has neither message_id nor provider_message_id.
+      await expect(
+        c.query(
+          `INSERT INTO public.message_status_events
+             (institute_id, message_id, provider, provider_message_id, phone_number_id, status, provider_timestamp, raw_payload, dedupe_key)
+           VALUES ($1, NULL, 'meta_whatsapp_cloud', NULL, NULL, 'queued', now(), '{}'::jsonb, $2)`,
+          [A, `uncorrelated:${randomUUID()}`],
+        ),
+      ).rejects.toThrow(/chk_message_status_events_correlation/);
+    });
+  });
 });
 
 describe('secure WhatsApp account lookup and role isolation', () => {

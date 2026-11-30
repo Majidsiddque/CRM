@@ -4,10 +4,217 @@ import {
   resolveNextStatus,
   type MessageStatus,
 } from '../statusMachine.js';
+import type { MessagingChannel, TemplateValues } from '../types.js';
 import type {
   ParsedInboundMessage,
   ParsedStatusEvent,
 } from '../webhooks/payloadParser.js';
+
+export interface CreateQueuedMessageInput {
+  instituteId: string;
+  channel: MessagingChannel;
+  provider: string;
+  phoneNumberId: string | null;
+  recipient: string;
+  templateName: string;
+  templateLanguage: string;
+  templateValues: TemplateValues | undefined;
+}
+
+/**
+ * Inserts an outgoing message row in `queued` status AND appends its matching
+ * internal `queued` event to `public.message_status_events` in the same
+ * `asInstitute` transaction before calling the external provider.
+ */
+export async function createQueuedMessage(
+  c: PoolClient,
+  input: CreateQueuedMessageInput,
+): Promise<{ id: string; status: MessageStatus }> {
+  const result = await c.query<{ id: string; current_status: MessageStatus }>(
+    `INSERT INTO public.messages (
+       institute_id,
+       channel,
+       provider,
+       phone_number_id,
+       recipient,
+       template_name,
+       template_language,
+       template_values,
+       current_status
+     )
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, 'queued')
+     RETURNING id, current_status`,
+    [
+      input.instituteId,
+      input.channel,
+      input.provider,
+      input.phoneNumberId,
+      input.recipient,
+      input.templateName,
+      input.templateLanguage,
+      JSON.stringify(input.templateValues ?? {}),
+    ],
+  );
+
+  const row = result.rows[0];
+  if (!row) {
+    throw new Error('Failed to create queued message row');
+  }
+
+  await c.query(
+    `INSERT INTO public.message_status_events (
+       institute_id,
+       message_id,
+       provider,
+       provider_message_id,
+       phone_number_id,
+       status,
+       provider_timestamp,
+       raw_payload,
+       dedupe_key
+     )
+     VALUES ($1, $2, $3, NULL, $4, 'queued', now(), $5::jsonb, $6)
+     ON CONFLICT (institute_id, dedupe_key) DO NOTHING`,
+    [
+      input.instituteId,
+      row.id,
+      input.provider,
+      input.phoneNumberId,
+      JSON.stringify({
+        source: 'internal',
+        channel: input.channel,
+        template: input.templateName,
+      }),
+      `internal:${row.id}:queued`,
+    ],
+  );
+
+  return { id: row.id, status: row.current_status };
+}
+
+/**
+ * Persists the provider's message ID (e.g. Meta `wamid`) on an accepted message
+ * while keeping `current_status = 'queued'` unless earlier webhook status events
+ * already arrived (which are reconciled atomically without mutating history).
+ *
+ * Does NOT insert a false `sent` event on HTTP 200 API acceptance.
+ * Handles duplicate `(provider, provider_message_id)` violations cleanly.
+ */
+export async function attachProviderMessageIdAndReconcile(
+  c: PoolClient,
+  params: {
+    instituteId: string;
+    messageId: string;
+    provider: string;
+    providerMessageId: string;
+    phoneNumberId: string | null;
+  },
+): Promise<{ status: MessageStatus; duplicateProviderMessageId: boolean }> {
+  await c.query('SAVEPOINT sp_attach_provider_id');
+  try {
+    await c.query(
+      `UPDATE public.messages
+          SET provider_message_id = $1,
+              phone_number_id = COALESCE($2, phone_number_id),
+              updated_at = now()
+        WHERE id = $3`,
+      [params.providerMessageId, params.phoneNumberId, params.messageId],
+    );
+    await c.query('RELEASE SAVEPOINT sp_attach_provider_id');
+  } catch (err) {
+    await c.query('ROLLBACK TO SAVEPOINT sp_attach_provider_id');
+    const pgErr = err as { code?: string };
+    if (pgErr.code === '23505') {
+      await markMessageFailed(c, {
+        instituteId: params.instituteId,
+        messageId: params.messageId,
+        provider: params.provider,
+        phoneNumberId: params.phoneNumberId,
+        errorCode: 'DUPLICATE_PROVIDER_MESSAGE_ID',
+        errorMessage: 'Provider returned a duplicate provider message ID that already exists',
+        retryable: false,
+      });
+      return { status: 'failed', duplicateProviderMessageId: true };
+    }
+    throw err;
+  }
+
+  const reconciled = await reconcileMessageStatusFromEvents(
+    c,
+    params.provider,
+    params.providerMessageId,
+  );
+  return {
+    status: reconciled ?? 'queued',
+    duplicateProviderMessageId: false,
+  };
+}
+
+export interface MarkMessageFailedParams {
+  instituteId: string;
+  messageId: string;
+  provider: string;
+  phoneNumberId?: string | null;
+  providerMessageId?: string | null;
+  errorCode?: string | null;
+  errorTitle?: string | null;
+  errorMessage?: string | null;
+  retryable?: boolean;
+}
+
+/**
+ * Marks a queued outgoing message as `failed` AND appends a matching `failed`
+ * audit event to `public.message_status_events` in the same transaction.
+ */
+export async function markMessageFailed(
+  c: PoolClient,
+  params: MarkMessageFailedParams,
+): Promise<void> {
+  await c.query(
+    `UPDATE public.messages
+        SET current_status = 'failed',
+            phone_number_id = COALESCE($2, phone_number_id),
+            last_status_at = now(),
+            updated_at = now()
+      WHERE id = $1`,
+    [params.messageId, params.phoneNumberId ?? null],
+  );
+
+  await c.query(
+    `INSERT INTO public.message_status_events (
+       institute_id,
+       message_id,
+       provider,
+       provider_message_id,
+       phone_number_id,
+       status,
+       provider_timestamp,
+       error_code,
+       error_title,
+       error_message,
+       raw_payload,
+       dedupe_key
+     )
+     VALUES ($1, $2, $3, $4, $5, 'failed', now(), $6, $7, $8, $9::jsonb, $10)
+     ON CONFLICT (institute_id, dedupe_key) DO NOTHING`,
+    [
+      params.instituteId,
+      params.messageId,
+      params.provider,
+      params.providerMessageId ?? null,
+      params.phoneNumberId ?? null,
+      params.errorCode ?? null,
+      params.errorTitle ?? null,
+      params.errorMessage ?? null,
+      JSON.stringify({
+        source: 'internal',
+        code: params.errorCode ?? null,
+        retryable: params.retryable ?? false,
+      }),
+      `internal:${params.messageId}:failed`,
+    ],
+  );
+}
 
 /**
  * Inserts a verified incoming WhatsApp message into the append-only
