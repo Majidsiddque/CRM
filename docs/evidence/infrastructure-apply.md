@@ -2,14 +2,14 @@
 
 Date: 2026-11-30 (Asia/Kolkata)
 
-Applied the reviewed `infra/staging/staging.plan` to AWS account `<PLACEHOLDER>` in `ap-southeast-2`.
+Applied the reviewed `infra/staging/staging.plan` to AWS account `<AWS_ACCOUNT_ID>` in `ap-southeast-2`.
 
 Terraform result: `Apply complete! Resources: 25 added, 3 changed, 0 destroyed.`
 
 Read-only AWS checks after apply:
 
 - RDS `crm-staging-postgres`: `available`, class `db.t4g.micro`, 20 GiB, encrypted, not publicly accessible.
-- Video bucket `crm-staging-<PLACEHOLDER>-videos`: all four public-access-block settings are `true`.
+- Video bucket `crm-staging-<AWS_ACCOUNT_ID>-videos`: all four public-access-block settings are `true`.
 - ECS service `crm-staging-backend`: `ACTIVE`, desired 1, running 1, current task definition revision 15.
 - `GET /health`: `{"status":"running"}`.
 - Secrets Manager contains metadata for the DB URL, OPS token, and Razorpay test credentials. The sync script confirmed OPS_TOKEN plus Razorpay TEST key ID, key secret, and webhook secret were uploaded from `.env`. Secret values were not printed.

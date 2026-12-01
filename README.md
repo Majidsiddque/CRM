@@ -30,10 +30,10 @@ A production-ready multi-tenant CRM system with secure payment processing and co
 ### Prerequisites
 
 - Node.js 22+
-- Docker Desktop
-- Razorpay test account
+- **Docker Desktop** (on Windows, ensure Docker Desktop is installed and running before executing `npm run dev`)
+- Razorpay test account *(optional for local CRM/auth development)*
 
-### Local Development
+### Local Development (One-Command Startup)
 
 1. **Clone and install dependencies**:
    ```bash
@@ -42,49 +42,44 @@ A production-ready multi-tenant CRM system with secure payment processing and co
    npm install
    ```
 
-2. **Configure environment** - Create `.env` file:
-   ```bash
-   DATABASE_URL=postgres://app_user:change_me@127.0.0.1:55433/postgres
-   PORT=3000
-   
-   # Razorpay TEST mode credentials
-   RAZORPAY_KEY_ID=rzp_test_...
-   RAZORPAY_KEY_SECRET=...
-   RAZORPAY_WEBHOOK_SECRET=...
-   ```
-
-3. **Start development server**:
+2. **Start the complete local stack with one command**:
    ```bash
    npm run dev
    ```
-   This starts Docker Postgres and the Express server on port 3000.
+   This automatically:
+   - Starts local PostgreSQL 16 (`127.0.0.1:55432`) and RustFS (`127.0.0.1:9000` / `9001`) via Docker Compose and waits for the PostgreSQL healthcheck.
+   - Applies baseline schema and all numbered database migrations (`db/migrations/001`–`008`) idempotently.
+   - Creates `.env` from `.env.example` (if missing), generates random local-dev-only secrets (`AUTH_DATABASE_URL`, `AUTH_JWT_SECRET`, `OPS_TOKEN`), and provisions a distinct password for `auth_app_user` without manual SQL.
+   - Starts the Express server on port `3000`.
 
-4. **Open the CRM** in your browser:
+   > **Port separation:** Local development PostgreSQL runs on `127.0.0.1:55432` (`postgres`). Port `55433` is reserved exclusively for disposable `crm_test` automated test containers (see [TESTING.md](TESTING.md)).
+
+3. **Open the CRM** in your browser:
    - CRM Application: http://localhost:3000
+   - Blank Layout Shell (design tokens only): http://localhost:3000/layout.html
    - **Payment Page: http://localhost:3000/pay** 💳
    - **Security Demo: http://localhost:3000/security-demo.html** ⭐
    - API Demo: http://localhost:3000/demo.html
    - Health Check: http://localhost:3000/health
+   - Readiness Check (DB): http://localhost:3000/ready
 
-5. **Reset database** (wipes all data):
+4. **Reset local dev database** (wipes local Docker volumes):
    ```bash
    npm run dev:reset
    ```
 
 ### Testing
 
+Automated tests never use the development database (`55432`); they require an explicit disposable `crm_test` container on `127.0.0.1:55433` (see [TESTING.md](TESTING.md)).
+
 ```bash
-# Run test suites (requires local Postgres started by `npm run dev`)
 npm test                # API, payments, machines, storage, jobs, and debug logging
+npm run test:all        # Complete test suite (auth, messaging, migrations, ops, isolation)
 npm run test:isolation  # RLS security and cross-tenant tests
 
-# Type checking
+# Type checking, linting, and build
 npm run typecheck
-
-# Linting
 npm run lint
-
-# Build
 npm run build
 ```
 
@@ -272,7 +267,7 @@ terraform plan
 terraform apply  # Only after review
 ```
 
-**Staging Environment**: http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com/health
+**Staging Environment**: http://<STAGING_ALB_HOSTNAME>/health
 
 ### CI/CD
 

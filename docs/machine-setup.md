@@ -5,7 +5,7 @@ The physical machine has not arrived and its manufacturer/model, serial, and sam
 | Machine field | Staging value |
 | --- | --- |
 | Protocol / mode | HTTP push (ADMS/Push) |
-| Server host | `<PLACEHOLDER>` |
+| Server host | `<STAGING_ALB_HOSTNAME>` |
 | Port | `80` |
 | Path / endpoint | `/iclock/cdata` |
 | Serial number | The exact serial printed on the machine; not supplied yet |
@@ -23,16 +23,16 @@ The receiving endpoint stores raw request bytes, headers, method, URL, and devic
 After deployment, confirm `GET /ready` returns `{"status":"running","database":"available"}`. From the repository root:
 
 ```powershell
-node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --twice
-node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --clock-offset-minutes=120
-node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --backlog=3
+node scripts/fake-machine.mjs http://<STAGING_ALB_HOSTNAME> FAKE-STAGING-DEDUP --twice
+node scripts/fake-machine.mjs http://<STAGING_ALB_HOSTNAME> FAKE-STAGING-CLOCK --clock-offset-minutes=120
+node scripts/fake-machine.mjs http://<STAGING_ALB_HOSTNAME> FAKE-STAGING-BACKLOG --backlog=3
 ```
 
 For a one-request simulated outage, keep the local proxy running in terminal 1, then send the buffered duplicate batch through it in terminal 2:
 
 ```powershell
-node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> 3301
-node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER>:3301 <PLACEHOLDER> --backlog=3 --twice
+node scripts/fake-machine-outage-proxy.mjs http://<STAGING_ALB_HOSTNAME> 3301
+node scripts/fake-machine.mjs http://127.0.0.1:3301 FAKE-STAGING-OUTAGE --backlog=3 --twice
 ```
 
 Use `./scripts/staging-db-report.ps1` to inspect raw bodies, processed punches, and clock corrections. It runs a read-only report task.
