@@ -163,6 +163,7 @@ jobs:
           AUTH_DATABASE_URL_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/auth-database-url" --query ARN --output text)
           AUTH_JWT_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/auth-jwt-secret" --query ARN --output text)
           OPS_TOKEN_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/ops-token" --query ARN --output text)
+          ATTENDANCE_DEVICE_TOKEN_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/attendance-device-token" --query ARN --output text)
           RAZORPAY_KEY_ID_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-id" --query ARN --output text)
           RAZORPAY_KEY_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-secret" --query ARN --output text)
           RAZORPAY_WEBHOOK_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-webhook-secret" --query ARN --output text)
@@ -190,6 +191,7 @@ jobs:
             --arg auth_database_url_arn "$AUTH_DATABASE_URL_ARN" \
             --arg auth_jwt_secret_arn "$AUTH_JWT_SECRET_ARN" \
             --arg ops_token_arn "$OPS_TOKEN_ARN" \
+            --arg attendance_device_token_arn "$ATTENDANCE_DEVICE_TOKEN_ARN" \
             --arg razorpay_key_id_arn "$RAZORPAY_KEY_ID_ARN" \
             --arg razorpay_key_secret_arn "$RAZORPAY_KEY_SECRET_ARN" \
             --arg razorpay_webhook_secret_arn "$RAZORPAY_WEBHOOK_SECRET_ARN" \
@@ -209,11 +211,12 @@ jobs:
                   {name:"RDS_CA_CERT_PATH",value:"/app/rds-global-bundle.pem"}
                 ])
             | .containerDefinitions[0].secrets =
-                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "AUTH_DATABASE_URL" and .name != "AUTH_JWT_SECRET" and .name != "OPS_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET")] + [
+                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "AUTH_DATABASE_URL" and .name != "AUTH_JWT_SECRET" and .name != "OPS_TOKEN" and .name != "ATTENDANCE_DEVICE_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET")] + [
                   {name:"DATABASE_URL",valueFrom:$database_url_arn},
                   {name:"AUTH_DATABASE_URL",valueFrom:$auth_database_url_arn},
                   {name:"AUTH_JWT_SECRET",valueFrom:$auth_jwt_secret_arn},
                   {name:"OPS_TOKEN",valueFrom:$ops_token_arn},
+                  {name:"ATTENDANCE_DEVICE_TOKEN",valueFrom:$attendance_device_token_arn},
                   {name:"RAZORPAY_KEY_ID",valueFrom:$razorpay_key_id_arn},
                   {name:"RAZORPAY_KEY_SECRET",valueFrom:$razorpay_key_secret_arn},
                   {name:"RAZORPAY_WEBHOOK_SECRET",valueFrom:$razorpay_webhook_secret_arn}
@@ -229,6 +232,10 @@ jobs:
           fi
           if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "AUTH_JWT_SECRET" and (.valueFrom | length > 0))' next.json > /dev/null; then
             echo "::error::Task definition ${NAME}-backend is missing the required AUTH_JWT_SECRET secret."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "ATTENDANCE_DEVICE_TOKEN" and (.valueFrom | length > 0))' next.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required ATTENDANCE_DEVICE_TOKEN secret."
             exit 1
           fi
 

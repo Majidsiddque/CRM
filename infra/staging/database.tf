@@ -110,6 +110,12 @@ resource "aws_secretsmanager_secret" "ops_token" {
   recovery_window_in_days = 7
 }
 
+resource "aws_secretsmanager_secret" "attendance_device_token" {
+  name                    = "${var.name}/attendance-device-token"
+  description             = "Attendance machine x-device-token authentication secret; set the value in Secrets Manager after apply."
+  recovery_window_in_days = 7
+}
+
 resource "aws_secretsmanager_secret" "razorpay_key_id" {
   name                    = "${var.name}/razorpay-key-id"
   description             = "Razorpay TEST-mode key ID; set the value in Secrets Manager after apply."
@@ -137,6 +143,7 @@ data "aws_iam_policy_document" "backend_secrets" {
       aws_secretsmanager_secret.auth_database_url.arn,
       aws_secretsmanager_secret.auth_jwt_secret.arn,
       aws_secretsmanager_secret.ops_token.arn,
+      aws_secretsmanager_secret.attendance_device_token.arn,
       aws_secretsmanager_secret.razorpay_key_id.arn,
       aws_secretsmanager_secret.razorpay_key_secret.arn,
       aws_secretsmanager_secret.razorpay_webhook_secret.arn,

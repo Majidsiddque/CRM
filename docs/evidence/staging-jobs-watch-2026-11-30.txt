@@ -1,5 +1,5 @@
 # CloudWatch database watcher output — 2026-11-30
-Task ARN: arn:aws:ecs:ap-southeast-2:355437694136:task/crm-staging/97f8afc2995b49a18ab2bb2874001b70
+Task ARN: arn:aws:ecs:ap-southeast-2:<AWS_ACCOUNT_ID>:task/crm-staging/<TASK_ID>
 Log group: /ecs/crm-staging-backend
 Log stream: backend/backend/97f8afc2995b49a18ab2bb2874001b70
 These are raw event messages; job payload and credentials were not logged.

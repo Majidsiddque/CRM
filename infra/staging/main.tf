@@ -346,21 +346,12 @@ resource "aws_ecs_task_definition" "backend" {
         }
       }
     },
-    length(concat(
-      var.application_db_secret_arn != "" ? [{
-        name      = "DATABASE_URL"
-        valueFrom = var.application_db_secret_arn
-      }] : [],
-      var.auth_db_secret_arn != "" ? [{
-        name      = "AUTH_DATABASE_URL"
-        valueFrom = var.auth_db_secret_arn
-      }] : [],
-      var.auth_jwt_secret_arn != "" ? [{
-        name      = "AUTH_JWT_SECRET"
-        valueFrom = var.auth_jwt_secret_arn
-      }] : [],
-      )) > 0 ? {
+    {
       secrets = concat(
+        [{
+          name      = "ATTENDANCE_DEVICE_TOKEN"
+          valueFrom = aws_secretsmanager_secret.attendance_device_token.arn
+        }],
         var.application_db_secret_arn != "" ? [{
           name      = "DATABASE_URL"
           valueFrom = var.application_db_secret_arn
@@ -374,7 +365,7 @@ resource "aws_ecs_task_definition" "backend" {
           valueFrom = var.auth_jwt_secret_arn
         }] : [],
       )
-    } : {},
+    },
   )])
 
   lifecycle {
@@ -547,6 +538,7 @@ data "aws_iam_policy_document" "github_deploy" {
       aws_secretsmanager_secret.auth_database_url.arn,
       aws_secretsmanager_secret.auth_jwt_secret.arn,
       aws_secretsmanager_secret.ops_token.arn,
+      aws_secretsmanager_secret.attendance_device_token.arn,
       aws_secretsmanager_secret.razorpay_key_id.arn,
       aws_secretsmanager_secret.razorpay_key_secret.arn,
       aws_secretsmanager_secret.razorpay_webhook_secret.arn,
