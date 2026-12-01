@@ -5,9 +5,9 @@ Verification time: 2026-11-28 19:32 IST (Asia/Kolkata). Target: `http://<PLACEHO
 Commands run from the repository:
 
 ```powershell
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-STAGING-DEDUP --twice
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-STAGING-CLOCK --clock-offset-minutes=120
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-STAGING-BACKLOG --backlog=3
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --twice
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --clock-offset-minutes=120
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --backlog=3
 ```
 
 Observed for each request: handshake `HTTP 200`, poll `HTTP 200`; punch uploads returned `HTTP 500 body="ERROR"`. The duplicate upload was attempted twice; the wrong-clock upload used a +120-minute offset; the backlog upload included three punches dated roughly three hours earlier. Since uploads were rejected, these attempts provide no evidence of raw storage, deduplication, clock correction, or replay in staging.

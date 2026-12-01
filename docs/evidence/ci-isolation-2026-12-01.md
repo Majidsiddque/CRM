@@ -23,3 +23,21 @@ This response predates the requested push; results for that push will be recorde
 Command: `Invoke-WebRequest https://api.github.com/repos/Majidsiddque/CRM/branches/main/protection`
 Raw error: `Response status code does not indicate success: 401 (Unauthorized).` HTTP status: `401`.
 Status: UNVERIFIED. Whether `build` is required for `main` could not be checked with available access. No settings were changed.
+
+
+## Latest existing remote run (before local commit)
+Command: GitHub Actions REST API runs endpoint followed by the selected run's jobs endpoint; returned fields are limited to run metadata and job name/status/conclusion/timestamps.
+Raw API output:
+``json
+{"latest_main_push":{"name":"Build and Quality Checks","status":"completed","conclusion":"success","head_branch":"main","event":"push","created_at":"2026-12-01T12:53:52Z","updated_at":"2026-12-01T12:55:59Z","head_sha":"56f772a79b83fcb2a05c62559360c969535d4b38"},"jobs":[{"name":"build","status":"completed","conclusion":"success","started_at":"2026-12-01T12:53:55Z","completed_at":"2026-12-01T12:55:23Z"},{"name":"deploy-staging","status":"completed","conclusion":"success","started_at":"2026-12-01T12:55:25Z","completed_at":"2026-12-01T12:55:58Z"}]}
+``
+
+## Push attempt
+Command: `git push origin main` (terminal prompts disabled)
+Raw output:
+      1 [main] sh (16716) C:\Program Files\Git\usr\bin\sh.exe: *** fatal error - NtCreateDirectoryObject(\BaseNamedObjects\msys-2.0S5-1888ae32e00d56aa): 0xC0000022
+error: waitpid for git credential-manager get failed: No child processes
+fatal: could not read Username for 'https://github.com': terminal prompts disabled
+PUSH_EXIT=128
+
+Status: BLOCKED. The local commit was not pushed. No Actions run or deploy was triggered by this commit.

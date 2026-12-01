@@ -14,4 +14,4 @@ aws s3api list-buckets --query "Buckets[?contains(Name, 'crm')].Name" --output j
 
 No staging upload, playback-link request, expiry wait, or quota test was sent. There is no RDS instance for the quota ledger, and no CRM-named bucket was returned. The upload route therefore has no configured staging dependencies to exercise. No storage counter or database query output exists for staging.
 
-Local fake-S3 coverage is separate from a live experiment. After the approved infrastructure is applied and the app is deployed, upload a small video, fetch the signed link, wait past its five-minute expiry, fill the 50 MiB quota, and verify the next upload is refused.
+Local <PLACEHOLDER> coverage is separate from a live experiment. After the approved infrastructure is applied and the app is deployed, upload a small video, fetch the signed link, wait past its five-minute expiry, fill the 50 MiB quota, and verify the next upload is refused.

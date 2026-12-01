@@ -110,7 +110,7 @@ Refuses to run if the target institute does not exist or already has an active `
 
 Physical attendance devices and punch forwarders authenticate to `/iclock/cdata`, `/iclock/getrequest`, and `/machine/punches` using:
 
-- **Header:** `x-device-token: <ATTENDANCE_DEVICE_TOKEN>`
+- **Header:** `x-device-token: <PLACEHOLDER>`
 - **Comparison:** Constant-time (`crypto.timingSafeEqual` over SHA-256 digests).
 - **Query-string tokens (`?token=`):** Rejected (`401 UNAUTHORIZED`) so device credentials never appear in ALB, reverse-proxy, or application access logs. As defense-in-depth, `sanitizeUrlForStorage()` still redacts any `token` query parameter before persisting `raw_punches.url`, and `sanitizeHeadersForStorage()` strips `x-device-token`, `authorization`, `cookie`, and `x-ops-token` before persisting `raw_punches.headers`.
 - **Production fail-closed:** When `NODE_ENV=production` and `ATTENDANCE_DEVICE_TOKEN` is unset, device routes return `503 DEVICE_AUTH_NOT_CONFIGURED`.

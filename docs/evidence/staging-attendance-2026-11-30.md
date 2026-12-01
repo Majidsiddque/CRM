@@ -4,13 +4,13 @@
 
 ## Commands and HTTP output
 
-Target: `http://<PLACEHOLDER>`; serial: `FAKE-1130`.
+Target: `http://<PLACEHOLDER>`; serial: `<PLACEHOLDER>`.
 
 ```powershell
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130 --twice
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130 --clock-offset-minutes=90 --live=4
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130 --backlog=20 --twice
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER>
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --twice
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --clock-offset-minutes=90 --live=4
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --backlog=20 --twice
 ./scripts/staging-db-report.ps1
 ```
 

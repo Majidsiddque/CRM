@@ -3,8 +3,8 @@
     {
       "name": "Attendance machine",
       "verified": false,
-      "note": "Not rerun today. Prior dated simulator evidence covers normal punches, duplicate resend, a 90-minute fast clock, and a 20-punch backlog sent twice; the physical machine remains untested.",
-      "evidence": ["docs/evidence/local-verification-2026-12-01.md", "docs/evidence/staging-attendance-2026-11-30.md"]
+      "note": "Not rerun today. The deployed task definition has no attendance token configured, so the simulator scenarios were blocked; the physical machine remains untested.",
+      "evidence": ["docs/evidence/staging-attendance-2026-12-01.md", "docs/evidence/staging-attendance-2026-11-30.md"]
     },
     {
       "name": "Video and storage",
@@ -14,9 +14,9 @@
     },
     {
       "name": "Payments",
-      "verified": false,
-      "note": "Not rerun today. Prior dated evidence describes synthetic signed webhook idempotency only; real Razorpay checkout over HTTPS remains untested.",
-      "evidence": ["docs/evidence/local-verification-2026-12-01.md", "docs/evidence/staging-payments-2026-11-30.md"]
+      "verified": true,
+      "note": "Today the deployed staging webhook returned HTTP 200 recorded, then HTTP 200 duplicate. The helper's database check was blocked by its local DB connection; real Razorpay checkout over HTTPS remains untested.",
+      "evidence": ["docs/evidence/staging-payments-2026-12-01.md"]
     }
   ]
 }

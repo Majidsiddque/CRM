@@ -23,16 +23,16 @@ The receiving endpoint stores raw request bytes, headers, method, URL, and devic
 After deployment, confirm `GET /ready` returns `{"status":"running","database":"available"}`. From the repository root:
 
 ```powershell
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-STAGING-DEDUP --twice
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-STAGING-CLOCK --clock-offset-minutes=120
-node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-STAGING-BACKLOG --backlog=3
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --twice
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --clock-offset-minutes=120
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> <PLACEHOLDER> --backlog=3
 ```
 
 For a one-request simulated outage, keep the local proxy running in terminal 1, then send the buffered duplicate batch through it in terminal 2:
 
 ```powershell
-node scripts/fake-machine-outage-proxy.mjs http://<PLACEHOLDER> 3301
-node scripts/fake-machine.mjs http://<PLACEHOLDER>:3301 FAKE-STAGING-OUTAGE --backlog=3 --twice
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER> 3301
+node scripts/<PLACEHOLDER>.mjs http://<PLACEHOLDER>:3301 <PLACEHOLDER> --backlog=3 --twice
 ```
 
 Use `./scripts/staging-db-report.ps1` to inspect raw bodies, processed punches, and clock corrections. It runs a read-only report task.

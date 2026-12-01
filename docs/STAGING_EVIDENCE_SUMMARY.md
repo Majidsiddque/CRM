@@ -4,9 +4,9 @@ Today’s local verification could not access Docker, so compose-backed local te
 
 | Experiment | Verified today | Current evidence and limits |
 | --- | --- | --- |
-| Payments | No | No deployed-version webhook test was run today. Prior evidence is a synthetic signed webhook only. Real Razorpay TEST checkout over HTTPS remains untested. |
-| Attendance machine | No | No simulator run was repeated today. Prior scenarios are simulator-only; the physical machine has not been tested against the receiver. |
+| Payments | Yes, synthetic webhook only | Deployed staging returned HTTP 200 `recorded`, then HTTP 200 `duplicate`. The helper's local DB lookup was blocked, so row count was not checked. Real Razorpay TEST checkout over HTTPS remains untested. |
+| Attendance machine | No | Simulator rerun was blocked because the deployed task definition has no attendance device token. Prior scenarios are simulator-only; the physical machine has not been tested against the receiver. |
 | Video and storage | No | No upload, playback, expiry, quota, or counter check was run today. Cleanup and the fresh sequence are blocked because no approved deletion keys were supplied. No objects were deleted. |
-| Background jobs | No | No failing-job retry or replay check was run today. Prior dated evidence is not a deployed-version result from today. |
+| Background jobs | Yes | The deployed failing job reached five attempts; observed retry intervals were 5.532, 9.827, 20.582, and 39.428 seconds. The failed row was present, the ops page loaded, and the replay route returned HTTP 200. |
 
-The current experiment status and evidence references are recorded in `docs/experiment-status.json`. Staging health, readiness, and all deployed-version checks remain unverified for today.
+The experiment status and evidence references are recorded in `docs/experiment-status.json`. Staging `/health` and `/ready` both returned HTTP 200 today. Local npm checks remain blocked by Docker Engine access.
