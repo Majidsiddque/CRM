@@ -7,6 +7,7 @@ import { SignJWT } from 'jose';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { getAuthJwtConfig } from '../src/auth/config.js';
 import { getAuthDatabaseUrl } from '../src/auth/authPool.js';
 import {
   createInstituteUser,
@@ -110,19 +111,22 @@ describe('JWT access token security (jose HS256)', () => {
     const expired = await signAccessToken({ userId, sessionId, expiresInSeconds: -10 });
     await expect(verifyAccessToken(expired.token)).rejects.toThrow();
 
+    const activeJwtConfig = getAuthJwtConfig();
+    const activeSecret = (process.env.AUTH_JWT_SECRET ?? TEST_JWT_SECRET).trim();
+
     // Wrong issuer / audience
     await expect(
       verifyAccessToken(token, {
-        AUTH_JWT_SECRET: TEST_JWT_SECRET,
+        AUTH_JWT_SECRET: activeSecret,
         AUTH_JWT_ISSUER: 'other-issuer',
-        AUTH_JWT_AUDIENCE: 'crm-client',
+        AUTH_JWT_AUDIENCE: activeJwtConfig.audience,
       }),
     ).rejects.toThrow();
 
     await expect(
       verifyAccessToken(token, {
-        AUTH_JWT_SECRET: TEST_JWT_SECRET,
-        AUTH_JWT_ISSUER: 'crm-api',
+        AUTH_JWT_SECRET: activeSecret,
+        AUTH_JWT_ISSUER: activeJwtConfig.issuer,
         AUTH_JWT_AUDIENCE: 'other-aud',
       }),
     ).rejects.toThrow();
@@ -131,24 +135,24 @@ describe('JWT access token security (jose HS256)', () => {
     const hs384Token = await new SignJWT({ sid: sessionId })
       .setProtectedHeader({ alg: 'HS384' })
       .setSubject(userId)
-      .setIssuer('crm-api')
-      .setAudience('crm-client')
+      .setIssuer(activeJwtConfig.issuer)
+      .setAudience(activeJwtConfig.audience)
       .setJti(randomUUID())
       .setIssuedAt()
       .setExpirationTime('15m')
-      .sign(new TextEncoder().encode(TEST_JWT_SECRET));
+      .sign(activeJwtConfig.secret);
     await expect(verifyAccessToken(hs384Token)).rejects.toThrow();
 
     // Missing required `sid` claim
     const missingSid = await new SignJWT({})
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(userId)
-      .setIssuer('crm-api')
-      .setAudience('crm-client')
+      .setIssuer(activeJwtConfig.issuer)
+      .setAudience(activeJwtConfig.audience)
       .setJti(randomUUID())
       .setIssuedAt()
       .setExpirationTime('15m')
-      .sign(new TextEncoder().encode(TEST_JWT_SECRET));
+      .sign(activeJwtConfig.secret);
     await expect(verifyAccessToken(missingSid)).rejects.toThrow(/missing required claims/);
   });
 });

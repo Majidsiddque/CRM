@@ -4,6 +4,7 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   createAuthenticatedTestUser,
+  ensureTestJwtEnv,
   getTestAuthDatabaseUrl,
   TEST_JWT_SECRET,
 } from './helpers/testAuth.js';
@@ -64,6 +65,7 @@ async function attack(action: string) {
 
 describe('API and institute data isolation', () => {
   beforeAll(async () => {
+    ensureTestJwtEnv();
     server = spawn(
       process.execPath,
       ['--import', 'tsx', 'src/index.ts'],
@@ -74,9 +76,9 @@ describe('API and institute data isolation', () => {
           NODE_ENV: 'test',
           DATABASE_URL: getTestDatabaseUrl(),
           AUTH_DATABASE_URL: getTestAuthDatabaseUrl(),
-          AUTH_JWT_SECRET: TEST_JWT_SECRET,
-          AUTH_JWT_ISSUER: 'crm-api',
-          AUTH_JWT_AUDIENCE: 'crm-client',
+          AUTH_JWT_SECRET: process.env.AUTH_JWT_SECRET ?? TEST_JWT_SECRET,
+          AUTH_JWT_ISSUER: process.env.AUTH_JWT_ISSUER ?? 'crm-api',
+          AUTH_JWT_AUDIENCE: process.env.AUTH_JWT_AUDIENCE ?? 'crm-client',
           // The queue worker must not poll the shared jobs table during API tests.
           JOB_WORKER: 'off',
           PORT: String(PORT),
