@@ -1,7 +1,11 @@
-# Experiment results — 30 November 2026
+# Experiment results — 1 December 2026
 
-**Payments.** A synthetic payment-link webhook signed with the staging TEST secret returned `recorded` once and `duplicate` on identical replay; the database showed one row. Invalid signatures returned 401. This was not a real Razorpay delivery; HTTPS checkout and webhook remain untested. Next: configure HTTPS and run a TEST checkout/webhook.
+Today’s verification did not reach staging. The local Docker CLI reports version 29.9.3, but `docker info` and `docker compose up -d --wait` both failed because this process was denied access to the Docker Engine named pipe. The requested compose-backed npm checks were therefore not run. The exact command output is in `docs/evidence/local-verification-2026-12-01.md`.
 
-**Attendance machines.** Staging simulator runs covered normal punches, duplicate upload, a clock 90 minutes fast, and a 20-punch outage backlog sent twice. Raw uploads were retained, duplicate inserts were zero on resend, clock corrections were applied, and the backlog produced 20 clean punches. Next: use a physical device if one becomes available.
+**Payments.** No payment webhook was replayed against the deployed version today. Existing dated evidence describes a synthetic signed webhook and duplicate delivery only; it does not prove a real Razorpay checkout or HTTPS delivery. Real Razorpay TEST checkout over HTTPS remains untested. See `docs/evidence/staging-payments-2026-11-30.md` for the prior run.
 
-**Video and storage.** The staging bucket currently contains three likely prior test objects totaling 50 MiB, matching the storage limit. No objects were deleted; fresh upload/playback/expiry/quota checks are blocked until the owner confirms which objects are safe to remove. Earlier reported results lack raw output and remain unverified. Next: confirm cleanup, then rerun and save raw responses. The jobs experiment separately measured 5/10/20/40-second retries and replayed a job to terminal failure after five attempts.
+**Attendance machines.** No simulator scenario was rerun today. Prior dated evidence covers simulator inputs for normal punches, duplicate resend, a clock 90 minutes fast, and a 20-punch outage backlog sent twice. Those results are simulator-only. The physical attendance machine has not been verified against the receiver. See `docs/evidence/staging-attendance-2026-11-30.md` for the prior run.
+
+**Video and storage.** No upload, playback, expiry, quota, or cleanup request was run today. The new staging sequence remains blocked because no approved object keys were supplied. No storage objects were deleted. See `docs/evidence/staging-video-storage-2026-11-30.md` for prior dated evidence; it does not establish today’s bucket state.
+
+The deployed-version checks for payments, attendance, and jobs were not run today. Real HTTPS setup and staging access also remain outstanding. No claim here treats prior simulator or staging evidence as a verification performed today.

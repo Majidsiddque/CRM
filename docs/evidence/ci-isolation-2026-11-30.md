@@ -8,8 +8,8 @@ Raw GitHub API job results:
 
 ```json
 [
-  {"name":"build","status":"completed","conclusion":"success","url":"https://github.com/Majidsiddque/CRM/actions/runs/46462815930/job/142003341488"},
-  {"name":"deploy-staging","status":"completed","conclusion":"success","url":"https://github.com/Majidsiddque/CRM/actions/runs/46462815930/job/142004064317"}
+  {"name":"build","status":"completed","conclusion":"success","url":"https://github.com/Majidsiddque/CRM/actions/runs/46462815930/job/<PLACEHOLDER>"},
+  {"name":"deploy-staging","status":"completed","conclusion":"success","url":"https://github.com/Majidsiddque/CRM/actions/runs/46462815930/job/<PLACEHOLDER>"}
 ]
 ```
 

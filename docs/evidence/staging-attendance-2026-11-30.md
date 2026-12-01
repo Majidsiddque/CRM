@@ -4,13 +4,13 @@
 
 ## Commands and HTTP output
 
-Target: `http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com`; serial: `FAKE-1130`.
+Target: `http://<PLACEHOLDER>`; serial: `FAKE-1130`.
 
 ```powershell
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130 --twice
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130 --clock-offset-minutes=90 --live=4
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-1130 --backlog=20 --twice
+node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130
+node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130 --twice
+node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130 --clock-offset-minutes=90 --live=4
+node scripts/fake-machine.mjs http://<PLACEHOLDER> FAKE-1130 --backlog=20 --twice
 ./scripts/staging-db-report.ps1
 ```
 
