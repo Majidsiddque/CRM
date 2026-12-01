@@ -1,0 +1,76 @@
+/* CRM Design Tokens — shared across UI shells without duplicating palette values.
+ * Mirrors the canonical palette and radius tokens defined in public/crm.html. */
+
+:root {
+  /* Color tokens (light default) */
+  --bg: #eef3f4;
+  --surf: #fff;
+  --ink: #13212a;
+  --mute: #5d6e78;
+  --line: #d9e2e6;
+  --pri: #0f6b6b;
+  --pri2: #0a4d4d;
+  --acc: #f0a81c;
+  --ok: #1f8a4c;
+  --warn: #c27a00;
+  --bad: #c4452f;
+
+  /* Typography tokens */
+  --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+  --font-display: 'Bricolage Grotesque', 'DM Sans', system-ui, sans-serif;
+
+  /* Radii & borders */
+  --r: 14px;
+  --border-w: 1px;
+  --focus-w: 3px;
+  --focus-offset: 2px;
+
+  /* Structural shell tokens */
+  --topbar-h: 60px;
+  --sidebar-w: 240px;
+  --shell-pad: 24px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0e1619;
+    --surf: #16222a;
+    --ink: #e8f0f2;
+    --mute: #93a6af;
+    --line: #26353e;
+    --pri: #3cb7b0;
+    --pri2: #2a8f8a;
+    --acc: #f3b73d;
+    --ok: #4cc27f;
+    --warn: #e8a92f;
+    --bad: #ef7a64;
+  }
+}
+
+:root[data-theme="light"] {
+  --bg: #eef3f4;
+  --surf: #fff;
+  --ink: #13212a;
+  --mute: #5d6e78;
+  --line: #d9e2e6;
+  --pri: #0f6b6b;
+  --pri2: #0a4d4d;
+  --acc: #f0a81c;
+  --ok: #1f8a4c;
+  --warn: #c27a00;
+  --bad: #c4452f;
+}
+
+:root[data-theme="dark"] {
+  --bg: #0e1619;
+  --surf: #16222a;
+  --ink: #e8f0f2;
+  --mute: #93a6af;
+  --line: #26353e;
+  --pri: #3cb7b0;
+  --pri2: #2a8f8a;
+  --acc: #f3b73d;
+  --ok: #4cc27f;
+  --warn: #e8a92f;
+  --bad: #ef7a64;
+}

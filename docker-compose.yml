@@ -11,8 +11,8 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
       RUSTFS_OBS_LOGGER_LEVEL: error
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio-data:/data
   db:
@@ -22,7 +22,8 @@ services:
       POSTGRES_PASSWORD: pg
       POSTGRES_DB: postgres
     ports:
-      - "55433:5432"
+      # Port 55432 is dedicated to local development; 55433 is reserved exclusively for crm_test.
+      - "127.0.0.1:55432:5432"
     volumes:
       - ./db/schema.sql:/docker-entrypoint-initdb.d/1-schema.sql
       - ./db/seed.sql:/docker-entrypoint-initdb.d/2-seed.sql
