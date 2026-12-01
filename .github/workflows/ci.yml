@@ -154,7 +154,29 @@ jobs:
           docker push "$IMAGE"
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
+      - name: Check infrastructure exists
+        id: check_infra
+        run: |
+          set +e  # Don't fail on error, we'll handle it
+          
+          # Check if ECS cluster exists
+          aws ecs describe-clusters --clusters "${NAME}" --query 'clusters[0].status' --output text 2>/dev/null | grep -q "ACTIVE"
+          CLUSTER_EXISTS=$?
+          
+          # Check if secrets exist
+          aws secretsmanager describe-secret --secret-id "${NAME}/database-url" &>/dev/null
+          DB_SECRET_EXISTS=$?
+          
+          if [ $CLUSTER_EXISTS -ne 0 ] || [ $DB_SECRET_EXISTS -ne 0 ]; then
+            echo "::warning::Infrastructure not found. Skipping deployment. Please apply Terraform first: cd infra/staging && terraform apply"
+            echo "skip_deployment=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+          
+          echo "skip_deployment=false" >> $GITHUB_OUTPUT
+
       - name: Register new task definition revision
+        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           set -euo pipefail
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
@@ -237,6 +259,7 @@ jobs:
           echo "TASK_DEF_ARN=$ARN" >> "$GITHUB_ENV"
 
       - name: Register migration task definition revision
+        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           set -euo pipefail
           aws ecs describe-task-definition --task-definition "${NAME}-db-migrate" \
@@ -254,6 +277,7 @@ jobs:
       # Runs baseline schema + role setup + numbered migrations (001..008+) once in
       # a dedicated Fargate task before the application service is updated.
       - name: Run one-off staging database migration task
+        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           set -euo pipefail
           NET_CFG=$(aws ecs describe-services \
@@ -298,12 +322,14 @@ jobs:
           fi
 
       - name: Deploy to ECS and wait until stable
+        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           aws ecs update-service --cluster "$NAME" --service "${NAME}-backend" \
             --task-definition "$TASK_DEF_ARN" > /dev/null
           aws ecs wait services-stable --cluster "$NAME" --services "${NAME}-backend"
 
       - name: Check health and readiness endpoints
+        if: steps.check_infra.outputs.skip_deployment != 'true'
         env:
           STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: |
