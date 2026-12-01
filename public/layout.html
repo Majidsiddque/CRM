@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Institute CRM — Blank Layout Shell</title>
+  <link rel="stylesheet" href="/tokens.css">
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+    }
+
+    html, body {
+      height: 100%;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      min-height: 100vh;
+      min-height: 100dvh;
+      display: grid;
+      grid-template-rows: var(--topbar-h) minmax(0, 1fr);
+      grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+      grid-template-areas:
+        "topbar topbar"
+        "sidebar main";
+    }
+
+    :focus-visible {
+      outline: var(--focus-w) solid var(--acc);
+      outline-offset: var(--focus-offset);
+    }
+
+    .app-topbar {
+      grid-area: topbar;
+      background: var(--surf);
+      border-bottom: var(--border-w) solid var(--line);
+    }
+
+    .app-sidebar {
+      grid-area: sidebar;
+      background: var(--surf);
+      border-right: var(--border-w) solid var(--line);
+      overflow-y: auto;
+    }
+
+    .app-main {
+      grid-area: main;
+      background: var(--bg);
+      padding: var(--shell-pad);
+      overflow-y: auto;
+      min-width: 0;
+    }
+
+    @media (max-width: 768px) {
+      body {
+        grid-template-columns: 1fr;
+        grid-template-rows: var(--topbar-h) auto minmax(0, 1fr);
+        grid-template-areas:
+          "topbar"
+          "sidebar"
+          "main";
+      }
+
+      .app-sidebar {
+        border-right: 0;
+        border-bottom: var(--border-w) solid var(--line);
+        min-height: var(--topbar-h);
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="app-topbar" role="banner" aria-label="Top bar"></header>
+  <aside class="app-sidebar" role="navigation" aria-label="Sidebar"></aside>
+  <main class="app-main" role="main" aria-label="Main content"></main>
+</body>
+</html>
