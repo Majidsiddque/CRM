@@ -1,14 +1,13 @@
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { createApp } from './app.js';
-import { createAuthPool } from './auth/authPool.js';
+import { createAuthPool, getApplicationDatabaseUrl } from './auth/authPool.js';
 import { startJobWorker } from './jobs.js';
 import { registerApplicationJobs } from './application-jobs.js';
 
 const caPath = process.env.RDS_CA_CERT_PATH;
 const pool = new pg.Pool({
-  connectionString:
-    process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55433/postgres',
+  connectionString: getApplicationDatabaseUrl(process.env),
   ...(caPath ? { ssl: { ca: readFileSync(caPath, 'utf8'), rejectUnauthorized: true } } : {}),
 });
 // Dedicated authentication database pool (`auth_app_user`). Fails closed on

@@ -11,7 +11,7 @@
     "test:isolation": "vitest run tests/isolation.test.ts tests/experiment-isolation.test.ts",
     "build": "tsc",
     "start:dev": "tsx src/index.ts",
-    "dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default && node --env-file-if-exists=.env --import tsx src/index.ts",
+    "dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default && node --env-file-if-exists=.env scripts/dev-bootstrap.mjs && node --env-file-if-exists=.env --import tsx src/index.ts",
     "test:all": "vitest run",
     "dev:reset": "docker compose down -v",
     "db:migrate": "node --env-file-if-exists=.env scripts/run-migrations.mjs",
