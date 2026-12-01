@@ -6,6 +6,7 @@ import { createTestPaymentLink, verifyWebhookSignature } from './razorpay.js';
 import { machineRoutes } from './punches.js';
 import { enqueueJob } from './jobs.js';
 import { videoRoutes } from './storage.js';
+import { opsApi } from './ops-api.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -109,6 +110,7 @@ export function createApp(pool: pg.Pool): Express {
 
   app.use(machineRoutes(pool));
   app.use(videoRoutes(pool));
+  app.use(opsApi(pool));
   app.use(express.static('public'));
   app.use(express.json());
 
@@ -125,6 +127,7 @@ export function createApp(pool: pg.Pool): Express {
   app.get('/ops/jobs/failed', (_req, res) =>
     res.sendFile('ops-jobs.html', { root: 'public' }),
   );
+  app.get('/ops', (_req, res) => res.sendFile('ops.html', { root: 'public' }));
   app.post('/api/jobs', async (req, res) => {
     if (!requireOps(req, res)) return;
     const { kind, payload } = (req.body ?? {}) as { kind?: string; payload?: unknown };

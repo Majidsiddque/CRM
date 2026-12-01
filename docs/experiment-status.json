@@ -1,0 +1,22 @@
+{
+  "experiments": [
+    {
+      "name": "Attendance machine",
+      "verified": true,
+      "note": "Simulator scenarios passed for receipt, duplicate suppression, clock correction, and backlog replay. Physical-device verification is still outstanding.",
+      "evidence": ["docs/evidence/staging-attendance-2026-11-30.md"]
+    },
+    {
+      "name": "Video and storage",
+      "verified": false,
+      "note": "A fresh upload and quota sequence is blocked pending storage cleanup approval; current usage is at the limit.",
+      "evidence": ["docs/evidence/staging-video-storage-2026-11-30.md"]
+    },
+    {
+      "name": "Payments",
+      "verified": true,
+      "note": "Synthetic signed webhook idempotency passed. Real Razorpay checkout and delivery remain untested.",
+      "evidence": ["docs/evidence/staging-payments-2026-11-30.md"]
+    }
+  ]
+}
