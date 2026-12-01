@@ -1,0 +1,10 @@
+Command: .\scripts\staging-db-report.ps1 -Region ap-southeast-2 -Name crm-staging -PaymentId pay_testidemp_c95a00f -InstituteId 11111111-1111-1111-1111-111111111111
+Report task exit code: 0
+Filtered exact report output:
+"payment": {
+  "razorpay_payment_id": "pay_testidemp_c95a00f",
+  "records": 1
+}
+Webhook output (docs/evidence/staging-payments-2026-12-01.md):
+delivery 1: HTTP 200 { status: 'recorded', newEvent: true }
+delivery 2: HTTP 200 { status: 'duplicate', newEvent: false }

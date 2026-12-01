@@ -130,7 +130,7 @@ jobs:
       AWS_REGION: ${{ vars.AWS_REGION || 'ap-southeast-2' }}
       NAME: ${{ vars.STAGING_NAME || 'crm-staging' }}
       STORAGE_LIMIT_BYTES: ${{ vars.STORAGE_LIMIT_BYTES || '52428800' }}
-      JOB_MAX_ATTEMPTS: ${{ vars.JOB_MAX_ATTEMPTS || '3' }}
+      JOB_MAX_ATTEMPTS: ${{ vars.JOB_MAX_ATTEMPTS || '5' }}
       MACHINE_DEBUG_LOG: ${{ vars.MACHINE_DEBUG_LOG || '0' }}
 
     steps:

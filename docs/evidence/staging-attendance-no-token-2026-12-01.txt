@@ -1,0 +1,17 @@
+request: GET http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com/iclock/cdata?SN=FAKE-1130&options=all&pushver=2.4.1 headers={}
+handshake: HTTP 200 body="GET OPTION FROM: FAKE-1130\nATTLOGStamp=None\nOPERLOGStamp=9999\nErrorDelay=30\nDelay=10\nTransTimes=00:00;14:00\nTransInterval=1\nTransFlag=TransData AttLog\nRealtime=1\nEncrypt=0\n"
+machine clock offset: 0 min, timezone: Asia/Kolkata
+sent:
+101 2026-12-01 22:36:29 0 1 0 0 0
+102 2026-12-01 22:36:30 0 1 0 0 0
+103 2026-12-01 22:36:31 0 1 0 0 0
+
+request: POST http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com/iclock/cdata?SN=FAKE-1130&table=ATTLOG&Stamp=9999 headers={"Content-Type":"text/plain"}
+upload: HTTP 200 body="OK"
+request: GET http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com/iclock/getrequest?SN=FAKE-1130 headers={}
+getrequest: HTTP 200 body="OK"
+
+Expected result: rejection. Observed result: NOT REJECTED. The active staging service accepted the unauthenticated upload with HTTP 200 `OK`.
+
+Read-only verification via `docs/evidence/staging-db-report-2026-12-01.txt`: latest `FAKE-1130` raw delivery is id `52`, 102 bytes; processing inserted 3 punch rows, 0 duplicates, and 0 bad lines. These rows were not deleted.
+SIMULATOR_EXIT=0

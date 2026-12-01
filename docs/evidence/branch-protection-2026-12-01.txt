@@ -1,0 +1,6 @@
+Command: gh api repos/Majidsiddque/CRM/branches/main/protection --jq '{required_status_checks, required_pull_request_reviews, enforce_admins, restrictions}'
+{"message":"Not Found","documentation_url":"https://docs.github.com/rest/branches/branch-protection#get-branch-protection","status":"404"}
+Command: gh api -X PUT repos/Majidsiddque/CRM/branches/main/protection --input work/main-protection.json
+{"message":"Not Found","documentation_url":"https://docs.github.com/rest/branches/branch-protection#update-branch-protection","status":"404"}
+Command: gh api repos/Majidsiddque/CRM --jq '.permissions'
+{"admin":false,"maintain":false,"pull":true,"push":true,"triage":true}
