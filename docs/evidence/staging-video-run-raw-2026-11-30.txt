@@ -1,0 +1,14 @@
+# Staging video/storage run — 2026-11-30
+Origin: staging HTTP ALB. Ops token redacted; signed URLs redacted.
+
+Upload ~1 MiB => HTTP 201, body={"playUrl":"[REDACTED signed URL]","id":"919549cd-f2d8-41ba-90b3-9d1efcab2765","key":"videos/54739dc1-0222-4dd5-9b19-cb7eea47d148","sizeBytes":1048576,"expiresInSeconds":300}
+Playback-link endpoint => HTTP 200, expiresInSeconds=300, url=[REDACTED signed URL]
+Playback GET => HTTP 0, bytes=1048576, expectedBytes=1048576
+Initial PowerShell download returned StatusCode=0 with 1,048,576 downloaded bytes; repeated via curl to capture the status explicitly.
+Playback-link endpoint => HTTP 200, expiresInSeconds=300, url=[REDACTED signed URL]
+Playback GET => HTTP=200 bytes=1048576
+Waited 310 seconds after playback link mint (TTL 300 seconds).
+Expired playback GET => HTTP=403 bytes=387
+Quota fill 48 MiB => HTTP 201, sizeBytes=50331648, key=videos/d49e9c8f-9a31-404b-aba0-4c6938f10250
+Quota fill 1 MiB => HTTP 201, sizeBytes=1048576, key=videos/b4de7889-1f66-4499-abc6-20a910ebcb4e
+Over-limit 2 MiB upload => HTTP 413, body={"error":"storage limit reached","usedBytes":52428800,"limitBytes":52428800}

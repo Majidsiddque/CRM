@@ -1,0 +1,1 @@
+{"event":"approved-test-video-ledger-cleanup","deletedRows":3,"bytesRemoved":52428800,"usedBytesAfter":"0","keys":["videos/79404f0f-7e2a-463a-8702-224db79e83ae","videos/9aaae8dc-898d-4973-bd97-69090d307e76","videos/996c2190-ba50-4458-aae8-6e6ddec51969"]}
