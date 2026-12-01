@@ -1,5 +1,6 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import pg from 'pg';
+import { getTestDatabaseUrl } from './helpers/testDatabase.js';
 import type { PoolClient } from 'pg';
 
 const A = '11111111-1111-1111-1111-111111111111';
@@ -7,7 +8,7 @@ const B = '22222222-2222-2222-2222-222222222222';
 
 const pool = new pg.Pool({
   connectionString:
-    process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55433/postgres',
+    getTestDatabaseUrl(),
 });
 
 async function asInstitute<T>(

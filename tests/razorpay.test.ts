@@ -3,8 +3,10 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import pg from 'pg';
+import { getTestDatabaseUrl } from './helpers/testDatabase.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { createAuthenticatedTestUser, getTestAuthDatabaseUrl } from './helpers/testAuth.js';
 
 const A = '11111111-1111-1111-1111-111111111111';
 const B = '22222222-2222-2222-2222-222222222222';
@@ -12,13 +14,17 @@ const SECRET = 'test_webhook_secret';
 
 const pool = new pg.Pool({
   connectionString:
-    process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55433/postgres',
+    getTestDatabaseUrl(),
+});
+const authPool = new pg.Pool({
+  connectionString: getTestAuthDatabaseUrl(),
 });
 
 let api: Server;
 let base = '';
 let fake: Server;
 let lastFakeRequest: { auth?: string | undefined; body?: Record<string, unknown> } = {};
+const tokens: Record<string, string> = {};
 
 const sign = (raw: string, secret = SECRET) =>
   createHmac('sha256', secret).update(raw).digest('hex');
@@ -42,12 +48,19 @@ function post(raw: string, headers: Record<string, string>) {
 }
 
 async function countPayments(institute: string, paymentId: string) {
-  const r = await fetch(`${base}/api/payments?institute=${institute}`);
+  const r = await fetch(`${base}/api/payments`, {
+    headers: { Authorization: `Bearer ${tokens[institute]}` },
+  });
   const d = (await r.json()) as { rows: { razorpay_payment_id: string }[] };
   return d.rows.filter((x) => x.razorpay_payment_id === paymentId).length;
 }
 
 beforeAll(async () => {
+  const userA = await createAuthenticatedTestUser(authPool, A, 'ADMIN');
+  const userB = await createAuthenticatedTestUser(authPool, B, 'ADMIN');
+  tokens[A] = userA.accessToken;
+  tokens[B] = userB.accessToken;
+
   process.env.RAZORPAY_WEBHOOK_SECRET = SECRET;
   process.env.RAZORPAY_KEY_ID = 'rzp_test_abc';
   process.env.RAZORPAY_KEY_SECRET = 'secret';
@@ -76,7 +89,7 @@ beforeAll(async () => {
   await new Promise<void>((r) => fake.listen(0, '127.0.0.1', r));
   process.env.RAZORPAY_API_BASE = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
 
-  api = createApp(pool).listen(0, '127.0.0.1');
+  api = createApp(pool, { authPool }).listen(0, '127.0.0.1');
   await new Promise<void>((r) => api.once('listening', r));
   base = `http://127.0.0.1:${(api.address() as AddressInfo).port}`;
 });
@@ -85,14 +98,18 @@ afterAll(async () => {
   await new Promise((r) => api.close(r));
   await new Promise((r) => fake.close(r));
   await pool.end();
+  await authPool.end();
 });
 
 describe('creating a test-mode payment link', () => {
   it('calls Razorpay with test credentials and the institute in the notes', async () => {
     const res = await fetch(`${base}/api/payment-links`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ institute_id: A, amount_paise: 50000, description: 'Fee' }),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokens[A]}`,
+      },
+      body: JSON.stringify({ amount_paise: 50000, description: 'Fee' }),
     });
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({ short_url: 'https://rzp.io/rzp/testlink' });
@@ -109,8 +126,11 @@ describe('creating a test-mode payment link', () => {
     try {
       const res = await fetch(`${base}/api/payment-links`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ institute_id: A, amount_paise: 50000 }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${tokens[A]}`,
+        },
+        body: JSON.stringify({ amount_paise: 50000 }),
       });
       expect(res.status).toBe(502);
       expect(JSON.stringify(await res.json())).toContain('test-mode');
@@ -119,18 +139,23 @@ describe('creating a test-mode payment link', () => {
     }
   });
 
-  it('rejects a bad institute id or amount', async () => {
-    for (const body of [
-      { institute_id: 'nope', amount_paise: 50000 },
-      { institute_id: A, amount_paise: 5 },
-    ]) {
-      const res = await fetch(`${base}/api/payment-links`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      expect(res.status).toBe(400);
-    }
+  it('rejects unauthenticated creation or a bad amount', async () => {
+    const unauth = await fetch(`${base}/api/payment-links`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount_paise: 50000 }),
+    });
+    expect(unauth.status).toBe(401);
+
+    const badAmount = await fetch(`${base}/api/payment-links`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${tokens[A]}`,
+      },
+      body: JSON.stringify({ amount_paise: 5 }),
+    });
+    expect(badAmount.status).toBe(400);
   });
 });
 
@@ -235,7 +260,9 @@ describe('payment page support', () => {
     });
 
   const status = (linkId: string, institute: string) =>
-    fetch(`${base}/api/payment-links/${linkId}/status?institute=${institute}`);
+    fetch(`${base}/api/payment-links/${linkId}/status`, {
+      headers: { Authorization: `Bearer ${tokens[institute]}` },
+    });
 
   it('serves the payment page at /pay', async () => {
     const res = await fetch(`${base}/pay`);
