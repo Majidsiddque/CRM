@@ -1,0 +1,415 @@
+import { createHash, randomBytes } from 'node:crypto';
+import type pg from 'pg';
+import {
+  LOGIN_CHALLENGE_TTL_SECONDS,
+  REFRESH_TOKEN_TTL_SECONDS,
+  type UserRole,
+} from './config.js';
+
+export interface LoginUserMembership {
+  membershipId: string;
+  instituteId: string;
+  instituteName: string | null;
+  role: UserRole;
+  membershipActive: boolean;
+}
+
+export interface LoginUserRecord {
+  userId: string;
+  email: string;
+  fullName: string;
+  passwordHash: string;
+  userActive: boolean;
+  memberships: LoginUserMembership[];
+}
+
+export interface ActiveSessionContext {
+  userId: string;
+  email: string;
+  fullName: string;
+  instituteId: string;
+  membershipId: string;
+  role: UserRole;
+  sessionId: string;
+}
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+export function generateRefreshToken(): string {
+  return randomBytes(32).toString('base64url'); // 256 bits of entropy
+}
+
+export function hashRefreshToken(rawToken: string): string {
+  return createHash('sha256').update(rawToken, 'utf8').digest('hex');
+}
+
+export async function findUserForLogin(
+  authPool: pg.Pool,
+  email: string,
+): Promise<LoginUserRecord | null> {
+  const normalized = normalizeEmail(email);
+  const res = await authPool.query<{
+    user_id: string;
+    email: string;
+    full_name: string;
+    password_hash: string;
+    user_active: boolean;
+    membership_id: string | null;
+    institute_id: string | null;
+    institute_name: string | null;
+    role: UserRole | null;
+    membership_active: boolean | null;
+  }>('SELECT * FROM public.auth_find_user_for_login($1)', [normalized]);
+
+  const first = res.rows[0];
+  if (!first) return null;
+
+  const memberships: LoginUserMembership[] = [];
+  for (const row of res.rows) {
+    if (row.membership_id && row.institute_id && row.role && row.membership_active) {
+      memberships.push({
+        membershipId: row.membership_id,
+        instituteId: row.institute_id,
+        instituteName: row.institute_name ?? null,
+        role: row.role,
+        membershipActive: row.membership_active,
+      });
+    }
+  }
+
+  return {
+    userId: first.user_id,
+    email: first.email,
+    fullName: first.full_name,
+    passwordHash: first.password_hash,
+    userActive: first.user_active,
+    memberships,
+  };
+}
+
+export async function createAuthSession(
+  authPool: pg.Pool,
+  params: {
+    userId: string;
+    instituteId: string;
+    membershipId: string;
+    userAgent: string | null;
+    ipAddress: string | null;
+    refreshTtlSeconds?: number;
+  },
+): Promise<{ sessionId: string; familyId: string; rawRefreshToken: string }> {
+  const rawRefreshToken = generateRefreshToken();
+  const tokenHash = hashRefreshToken(rawRefreshToken);
+  const ttl = params.refreshTtlSeconds ?? REFRESH_TOKEN_TTL_SECONDS;
+  const expiresAt = new Date(Date.now() + ttl * 1000);
+
+  const res = await authPool.query<{ session_id: string; family_id: string }>(
+    'SELECT session_id, family_id FROM public.auth_create_session($1, $2, $3, $4, $5, $6, $7)',
+    [
+      params.userId,
+      params.instituteId,
+      params.membershipId,
+      tokenHash,
+      expiresAt,
+      params.userAgent ? params.userAgent.slice(0, 300) : null,
+      params.ipAddress ? params.ipAddress.slice(0, 64) : null,
+    ],
+  );
+  const session = res.rows[0];
+  if (!session) throw new Error('Failed to create auth session');
+  return {
+    sessionId: session.session_id,
+    familyId: session.family_id,
+    rawRefreshToken,
+  };
+}
+
+export async function validateActiveSession(
+  authPool: pg.Pool,
+  sessionId: string,
+  userId: string,
+): Promise<ActiveSessionContext | null> {
+  const res = await authPool.query<{
+    user_id: string;
+    email: string;
+    full_name: string;
+    institute_id: string;
+    membership_id: string;
+    role: UserRole;
+    session_id: string;
+  }>('SELECT * FROM public.auth_validate_active_session($1, $2)', [sessionId, userId]);
+
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    userId: row.user_id,
+    email: row.email,
+    fullName: row.full_name,
+    instituteId: row.institute_id,
+    membershipId: row.membership_id,
+    role: row.role,
+    sessionId: row.session_id,
+  };
+}
+
+export type RefreshRotationResult =
+  | {
+      ok: true;
+      newRawRefreshToken: string;
+      context: ActiveSessionContext;
+    }
+  | {
+      ok: false;
+      reason: 'invalid' | 'expired' | 'revoked' | 'reuse_detected' | 'inactive_account';
+    };
+
+/**
+ * Atomically rotates a refresh token via `public.auth_rotate_refresh_token`
+ * on the dedicated `auth_app_user` connection pool.
+ */
+export async function rotateRefreshToken(
+  authPool: pg.Pool,
+  rawToken: string,
+  refreshTtlSeconds: number = REFRESH_TOKEN_TTL_SECONDS,
+): Promise<RefreshRotationResult> {
+  const tokenHash = hashRefreshToken(rawToken);
+  const newRawRefreshToken = generateRefreshToken();
+  const newHash = hashRefreshToken(newRawRefreshToken);
+  const newExpiresAt = new Date(Date.now() + refreshTtlSeconds * 1000);
+
+  const res = await authPool.query<{
+    status: 'ok' | 'invalid' | 'expired' | 'revoked' | 'reuse_detected' | 'inactive_account';
+    user_id: string | null;
+    email: string | null;
+    full_name: string | null;
+    institute_id: string | null;
+    membership_id: string | null;
+    role: UserRole | null;
+    session_id: string | null;
+  }>('SELECT * FROM public.auth_rotate_refresh_token($1, $2, $3)', [
+    tokenHash,
+    newHash,
+    newExpiresAt,
+  ]);
+
+  const row = res.rows[0];
+  if (!row) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (row.status !== 'ok') {
+    return { ok: false, reason: row.status };
+  }
+  if (
+    !row.user_id ||
+    !row.email ||
+    !row.full_name ||
+    !row.institute_id ||
+    !row.membership_id ||
+    !row.role ||
+    !row.session_id
+  ) {
+    throw new Error('Incomplete session context returned from auth_rotate_refresh_token');
+  }
+
+  return {
+    ok: true,
+    newRawRefreshToken,
+    context: {
+      userId: row.user_id,
+      email: row.email,
+      fullName: row.full_name,
+      instituteId: row.institute_id,
+      membershipId: row.membership_id,
+      role: row.role,
+      sessionId: row.session_id,
+    },
+  };
+}
+
+export async function revokeSessionById(
+  authPool: pg.Pool,
+  sessionId: string,
+  reason = 'logout',
+): Promise<void> {
+  await authPool.query('SELECT public.auth_revoke_session($1, NULL, $2)', [sessionId, reason]);
+}
+
+export async function revokeSessionByRefreshToken(
+  authPool: pg.Pool,
+  rawToken: string,
+  reason = 'logout',
+): Promise<void> {
+  const tokenHash = hashRefreshToken(rawToken);
+  await authPool.query('SELECT public.auth_revoke_session(NULL, $1, $2)', [tokenHash, reason]);
+}
+
+/**
+ * Provisions a new user and membership inside the verified active ADMIN actor's
+ * own institute. The database function verifies actor session, active status,
+ * and ADMIN role directly and derives target institute_id from the actor.
+ */
+export async function createInstituteUser(
+  authPool: pg.Pool,
+  params: {
+    actorSessionId: string;
+    actorUserId: string;
+    email: string;
+    fullName: string;
+    passwordHash: string;
+    role: UserRole;
+  },
+): Promise<{
+  id: string;
+  email: string;
+  fullName: string;
+  instituteId: string;
+  membershipId: string;
+  role: UserRole;
+}> {
+  const normalized = normalizeEmail(params.email);
+  const res = await authPool.query<{
+    id: string;
+    email: string;
+    full_name: string;
+    institute_id: string;
+    membership_id: string;
+    role: UserRole;
+  }>('SELECT * FROM public.auth_create_institute_user($1, $2, $3, $4, $5, $6)', [
+    params.actorSessionId,
+    params.actorUserId,
+    normalized,
+    params.fullName.trim(),
+    params.passwordHash,
+    params.role,
+  ]);
+  const created = res.rows[0];
+  if (!created) throw new Error('Failed to create institute user');
+  return {
+    id: created.id,
+    email: created.email,
+    fullName: created.full_name,
+    instituteId: created.institute_id,
+    membershipId: created.membership_id,
+    role: created.role,
+  };
+}
+
+export async function createLoginChallenge(
+  authPool: pg.Pool,
+  params: {
+    userId: string;
+    allowedInstituteIds: string[];
+    ttlSeconds?: number;
+  },
+): Promise<{ challengeId: string; rawChallenge: string; expiresIn: number }> {
+  const rawChallenge = generateRefreshToken(); // 256 bits CSPRNG
+  const challengeHash = hashRefreshToken(rawChallenge);
+  const ttlSeconds = params.ttlSeconds ?? LOGIN_CHALLENGE_TTL_SECONDS;
+
+  // Compute expiration using PostgreSQL database time (`now()`) so the
+  // DB-enforced 5-minute maximum lifetime is never affected by app/DB clock skew.
+  const res = await authPool.query<{ id: string }>(
+    'SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + make_interval(secs => $4)) AS id',
+    [params.userId, challengeHash, params.allowedInstituteIds, ttlSeconds],
+  );
+  const id = res.rows[0]?.id;
+  if (!id) throw new Error('Failed to create login challenge');
+
+  return {
+    challengeId: id,
+    rawChallenge,
+    expiresIn: ttlSeconds,
+  };
+}
+
+export type LoginChallengeConsumeResult =
+  | {
+      ok: true;
+      sessionId: string;
+      familyId: string;
+      rawRefreshToken: string;
+      context: ActiveSessionContext;
+    }
+  | {
+      ok: false;
+      reason: 'invalid' | 'expired' | 'revoked' | 'replayed' | 'forbidden';
+    };
+
+/**
+ * Atomically consumes a single-use login challenge, verifies the selected
+ * institute membership, invalidates other unused challenges for the user, and
+ * creates the authenticated session + hashed refresh token in one transaction.
+ */
+export async function consumeLoginChallenge(
+  authPool: pg.Pool,
+  params: {
+    rawChallenge: string;
+    instituteId: string;
+    userAgent: string | null;
+    ipAddress: string | null;
+    refreshTtlSeconds?: number;
+  },
+): Promise<LoginChallengeConsumeResult> {
+  const challengeHash = hashRefreshToken(params.rawChallenge);
+  const rawRefreshToken = generateRefreshToken();
+  const refreshHash = hashRefreshToken(rawRefreshToken);
+  const ttl = params.refreshTtlSeconds ?? REFRESH_TOKEN_TTL_SECONDS;
+  const sessionExpiresAt = new Date(Date.now() + ttl * 1000);
+
+  const res = await authPool.query<{
+    status: 'ok' | 'invalid' | 'expired' | 'revoked' | 'replayed' | 'forbidden';
+    session_id: string | null;
+    family_id: string | null;
+    user_id: string | null;
+    email: string | null;
+    full_name: string | null;
+    institute_id: string | null;
+    membership_id: string | null;
+    role: UserRole | null;
+  }>('SELECT * FROM public.auth_consume_login_challenge($1, $2, $3, $4, $5, $6)', [
+    challengeHash,
+    params.instituteId,
+    refreshHash,
+    sessionExpiresAt,
+    params.userAgent ? params.userAgent.slice(0, 300) : null,
+    params.ipAddress ? params.ipAddress.slice(0, 64) : null,
+  ]);
+
+  const row = res.rows[0];
+  if (!row) {
+    return { ok: false, reason: 'invalid' };
+  }
+  if (row.status !== 'ok') {
+    return { ok: false, reason: row.status };
+  }
+  if (
+    !row.session_id ||
+    !row.family_id ||
+    !row.user_id ||
+    !row.email ||
+    !row.full_name ||
+    !row.institute_id ||
+    !row.membership_id ||
+    !row.role
+  ) {
+    throw new Error('Incomplete session context returned from auth_consume_login_challenge');
+  }
+
+  return {
+    ok: true,
+    sessionId: row.session_id,
+    familyId: row.family_id,
+    rawRefreshToken,
+    context: {
+      userId: row.user_id,
+      email: row.email,
+      fullName: row.full_name,
+      instituteId: row.institute_id,
+      membershipId: row.membership_id,
+      role: row.role,
+      sessionId: row.session_id,
+    },
+  };
+}

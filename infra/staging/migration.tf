@@ -10,14 +10,20 @@ data "aws_iam_policy_document" "migrator_secrets" {
     resources = [aws_db_instance.staging.master_user_secret[0].secret_arn]
   }
   statement {
-    sid       = "WriteRestrictedApplicationDatabaseUrl"
-    actions   = ["secretsmanager:PutSecretValue"]
-    resources = [aws_secretsmanager_secret.database_url.arn]
+    sid     = "WriteRestrictedApplicationDatabaseUrls"
+    actions = ["secretsmanager:PutSecretValue"]
+    resources = [
+      aws_secretsmanager_secret.database_url.arn,
+      aws_secretsmanager_secret.auth_database_url.arn,
+    ]
   }
   statement {
-    sid       = "CheckApplicationDatabaseUrlInitialization"
-    actions   = ["secretsmanager:DescribeSecret"]
-    resources = [aws_secretsmanager_secret.database_url.arn]
+    sid     = "CheckApplicationDatabaseUrlInitialization"
+    actions = ["secretsmanager:DescribeSecret"]
+    resources = [
+      aws_secretsmanager_secret.database_url.arn,
+      aws_secretsmanager_secret.auth_database_url.arn,
+    ]
   }
 }
 
@@ -47,6 +53,7 @@ resource "aws_ecs_task_definition" "database_migration" {
       { name = "RDS_CA_CERT_PATH", value = "/app/rds-global-bundle.pem" },
       { name = "RDS_MASTER_SECRET_ARN", value = aws_db_instance.staging.master_user_secret[0].secret_arn },
       { name = "DATABASE_URL_SECRET_ARN", value = aws_secretsmanager_secret.database_url.arn },
+      { name = "AUTH_DATABASE_URL_SECRET_ARN", value = aws_secretsmanager_secret.auth_database_url.arn },
     ]
     logConfiguration = {
       logDriver = "awslogs"

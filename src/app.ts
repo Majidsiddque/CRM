@@ -7,6 +7,15 @@ import { machineRoutes } from './punches.js';
 import { enqueueJob } from './jobs.js';
 import { videoRoutes } from './storage.js';
 import { opsApi } from './ops-api.js';
+import { asInstitute as runAsInstitute } from './db/tenant.js';
+import { metaWebhookRoutes } from './messaging/webhooks/metaWebhook.js';
+import {
+  requireAuth,
+  requireOps,
+  requireRole,
+  type AuthenticatedRequest,
+} from './auth/middleware.js';
+import { authRoutes, type AuthRoutesOptions } from './auth/routes.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,20 +29,25 @@ interface WebhookPayload {
   };
 }
 
-export function createApp(pool: pg.Pool): Express {
-  async function asInstitute<T>(id: string, fn: (c: PoolClient) => Promise<T>): Promise<T> {
-    const c = await pool.connect();
-    try {
-      await c.query('begin');
-      await c.query("select set_config('app.institute_id', $1, true)", [id]);
-      return await fn(c);
-    } finally {
-      await c.query('rollback').catch(() => undefined);
-      c.release();
-    }
-  }
+export interface CreateAppOptions {
+  auth?: AuthRoutesOptions;
+  authPool?: pg.Pool;
+}
+
+export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Express {
+  const asInstitute = <T>(id: string, fn: (c: PoolClient) => Promise<T>): Promise<T> =>
+    runAsInstitute(pool, id, fn);
+  // Dedicated authentication pool (`auth_app_user`). If omitted, falls back to
+  // `pool` (`app_user`), which PostgreSQL fails closed with `permission denied`
+  // on any auth_* function call.
+  const authPool = options.authPool ?? pool;
+  const authenticated = requireAuth(authPool);
 
   const app = express();
+  // Trust the single AWS ALB reverse-proxy hop so req.ip reflects the real
+  // client IP (for login rate limiting) and req.secure / req.protocol reflect
+  // X-Forwarded-Proto: https when TLS terminates at the ALB.
+  app.set('trust proxy', 1);
 
   // Razorpay webhook. Must be registered BEFORE any JSON parser: the signature
   // is computed over the exact bytes Razorpay sent, so we need the raw body.
@@ -111,19 +125,13 @@ export function createApp(pool: pg.Pool): Express {
   app.use(machineRoutes(pool));
   app.use(videoRoutes(pool));
   app.use(opsApi(pool));
+  app.use(metaWebhookRoutes(pool));
   app.use(express.static('public'));
   app.use(express.json());
+  app.use(authRoutes(authPool, options.auth));
 
-  // Operational routes require a secret so job payloads and replay controls
-  // are never exposed as a public management surface.
-  const requireOps = (req: express.Request, res: express.Response): boolean => {
-    const token = process.env.OPS_TOKEN;
-    if (!token || req.header('x-ops-token') !== token) {
-      res.status(401).json({ error: 'valid x-ops-token required' });
-      return false;
-    }
-    return true;
-  };
+  // Operational routes require a secret (verified in constant time) so job
+  // payloads and replay controls are never exposed as a public management surface.
   app.get('/ops/jobs/failed', (_req, res) =>
     res.sendFile('ops-jobs.html', { root: 'public' }),
   );
@@ -173,103 +181,113 @@ export function createApp(pool: pg.Pool): Express {
   // Payment page (checkout look-alike for the Razorpay TEST experiment)
   app.get('/pay', (_req, res) => res.sendFile('pay.html', { root: 'public' }));
 
-  app.get('/api/people', async (req, res) => {
-    const inst = String(req.query.institute ?? '');
-    try {
-      const out = await asInstitute(inst, async (c) => {
-        const total = await c.query('select count(*)::int as n from people');
-        const rows = await c.query(
-          'select name, email, institute_id from people order by id limit 10',
-        );
-        return { total: total.rows[0]?.n ?? 0, rows: rows.rows };
-      });
-      res.json(out);
-    } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
-    }
-  });
+  app.get(
+    '/api/people',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      const inst = req.auth!.instituteId;
+      try {
+        const out = await asInstitute(inst, async (c) => {
+          const total = await c.query('select count(*)::int as n from people');
+          const rows = await c.query(
+            'select name, email, institute_id from people order by id limit 10',
+          );
+          return { total: total.rows[0]?.n ?? 0, rows: rows.rows };
+        });
+        res.json(out);
+      } catch (e) {
+        res.status(400).json({ error: (e as Error).message });
+      }
+    },
+  );
 
-  // Create a TEST-mode Razorpay payment link for an institute.
-  app.post('/api/payment-links', async (req, res) => {
-    const { institute_id: inst, amount_paise: amount, description } = (req.body ?? {}) as {
-      institute_id?: string;
-      amount_paise?: number;
-      description?: string;
-    };
-    if (!inst || !UUID.test(inst)) {
-      res.status(400).json({ error: 'institute_id must be a UUID' });
-      return;
-    }
-    if (!Number.isInteger(amount) || (amount as number) < 100) {
-      res.status(400).json({ error: 'amount_paise must be an integer >= 100' });
-      return;
-    }
-    try {
-      const link = await createTestPaymentLink({
-        instituteId: inst,
-        amountPaise: amount as number,
-        description: description ?? 'Test payment',
-      });
-      res.status(201).json({ id: link.id, short_url: link.short_url, status: link.status });
-    } catch (e) {
-      res.status(502).json({ error: (e as Error).message });
-    }
-  });
+  // Create a TEST-mode Razorpay payment link for the authenticated user's institute.
+  app.post(
+    '/api/payment-links',
+    authenticated,
+    requireRole('ADMIN', 'STAFF'),
+    async (req: AuthenticatedRequest, res) => {
+      const inst = req.auth!.instituteId;
+      const { amount_paise: amount, description } = (req.body ?? {}) as {
+        amount_paise?: number;
+        description?: string;
+      };
+      if (!Number.isInteger(amount) || (amount as number) < 100) {
+        res.status(400).json({ error: 'amount_paise must be an integer >= 100' });
+        return;
+      }
+      try {
+        const link = await createTestPaymentLink({
+          instituteId: inst,
+          amountPaise: amount as number,
+          description: description ?? 'Test payment',
+        });
+        res.status(201).json({ id: link.id, short_url: link.short_url, status: link.status });
+      } catch (e) {
+        res.status(502).json({ error: (e as Error).message });
+      }
+    },
+  );
 
-  // Has this payment link been paid yet? The payment page polls this. The answer
-  // comes only from our own database (written by the signed webhook), never from
-  // anything the browser tells us, so it cannot be faked from the page.
-  app.get('/api/payment-links/:id/status', async (req, res) => {
-    const linkId = String(req.params.id ?? '');
-    if (!/^plink_[A-Za-z0-9]+$/.test(linkId)) {
-      res.status(400).json({ error: 'invalid payment link id' });
-      return;
-    }
-    try {
-      const inst = String(req.query.institute ?? '');
-      const payment = await asInstitute(inst, async (c) => {
-        const r = await c.query(
-          `select razorpay_payment_id, amount_paise, currency, status, created_at
-             from payments where razorpay_payment_link_id = $1
-             order by created_at limit 1`,
-          [linkId],
-        );
-        return r.rows[0] ?? null;
-      });
-      res.json({ paid: payment !== null, payment });
-    } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
-    }
-  });
+  // Has this payment link been paid yet? Requires authentication and scopes
+  // strictly to the authenticated user's verified institute membership.
+  app.get(
+    '/api/payment-links/:id/status',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      const linkId = String(req.params.id ?? '');
+      if (!/^plink_[A-Za-z0-9]+$/.test(linkId)) {
+        res.status(400).json({ error: 'invalid payment link id' });
+        return;
+      }
+      try {
+        const inst = req.auth!.instituteId;
+        const payment = await asInstitute(inst, async (c) => {
+          const r = await c.query(
+            `select razorpay_payment_id, amount_paise, currency, status, created_at
+               from payments where razorpay_payment_link_id = $1
+               order by created_at limit 1`,
+            [linkId],
+          );
+          return r.rows[0] ?? null;
+        });
+        res.json({ paid: payment !== null, payment });
+      } catch (e) {
+        res.status(400).json({ error: (e as Error).message });
+      }
+    },
+  );
 
-  app.get('/api/payments', async (req, res) => {
-    const inst = String(req.query.institute ?? '');
-    try {
-      const rows = await asInstitute(inst, async (c) => {
-        const r = await c.query(
-          'select razorpay_payment_id, amount_paise, currency, status, created_at from payments order by created_at',
-        );
-        return r.rows;
-      });
-      res.json({ total: rows.length, rows });
-    } catch (e) {
-      res.status(400).json({ error: (e as Error).message });
-    }
-  });
-
-  // Helper to get institute ID from header
-  function getInstituteId(req: express.Request): string {
-    const id = req.header('x-institute-id') ?? '';
-    if (!UUID.test(id)) {
-      throw new Error('x-institute-id header must be a valid UUID');
-    }
-    return id;
-  }
+  app.get(
+    '/api/payments',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      const inst = req.auth!.instituteId;
+      try {
+        const rows = await asInstitute(inst, async (c) => {
+          const r = await c.query(
+            'select razorpay_payment_id, amount_paise, currency, status, created_at from payments order by created_at',
+          );
+          return r.rows;
+        });
+        res.json({ total: rows.length, rows });
+      } catch (e) {
+        res.status(400).json({ error: (e as Error).message });
+      }
+    },
+  );
 
   // Dashboard summary
-  app.get('/api/dashboard', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
+  app.get(
+    '/api/dashboard',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
       const summary = await asInstitute(inst, async (c) => {
         const stats = await c.query(`
           select
@@ -309,9 +327,13 @@ export function createApp(pool: pg.Pool): Express {
   });
 
   // List students with filters, search, sort, and pagination
-  app.get('/api/students', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
+  app.get(
+    '/api/students',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
       const search = String(req.query.search ?? '').toLowerCase();
       const status = String(req.query.status ?? '');
       const sortBy = String(req.query.sortBy ?? 'joined');
@@ -363,9 +385,13 @@ export function createApp(pool: pg.Pool): Express {
   });
 
   // Create student
-  app.post('/api/students', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
+  app.post(
+    '/api/students',
+    authenticated,
+    requireRole('ADMIN', 'STAFF'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
       const { name, city, course, status } = (req.body ?? {}) as {
         name?: string;
         city?: string;
@@ -398,11 +424,15 @@ export function createApp(pool: pg.Pool): Express {
     }
   });
 
-  // Delete student
-  app.delete('/api/students/:id', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
-      const studentId = req.params.id;
+  // Delete student (ADMIN only)
+  app.delete(
+    '/api/students/:id',
+    authenticated,
+    requireRole('ADMIN'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
+        const studentId = String(req.params.id ?? '');
 
       if (!UUID.test(studentId)) {
         res.status(400).json({ error: 'invalid student id' });
@@ -425,9 +455,13 @@ export function createApp(pool: pg.Pool): Express {
   });
 
   // List courses
-  app.get('/api/courses', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
+  app.get(
+    '/api/courses',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
       const courses = await asInstitute(inst, async (c) => {
         const r = await c.query(
           'SELECT id, name, icon, description, fees, seats_filled FROM courses ORDER BY name'
@@ -441,9 +475,13 @@ export function createApp(pool: pg.Pool): Express {
   });
 
   // List enquiries
-  app.get('/api/enquiries', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
+  app.get(
+    '/api/enquiries',
+    authenticated,
+    requireRole('ADMIN', 'STAFF', 'VIEWER'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
       const enquiries = await asInstitute(inst, async (c) => {
         const r = await c.query(
           'SELECT id, name, course, stage, created_at FROM enquiries ORDER BY created_at DESC'
@@ -457,9 +495,13 @@ export function createApp(pool: pg.Pool): Express {
   });
 
   // Create enquiry
-  app.post('/api/enquiries', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
+  app.post(
+    '/api/enquiries',
+    authenticated,
+    requireRole('ADMIN', 'STAFF'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
       const { name, course } = (req.body ?? {}) as { name?: string; course?: string };
 
       if (!name?.trim() || !course?.trim()) {
@@ -485,10 +527,14 @@ export function createApp(pool: pg.Pool): Express {
   });
 
   // Move enquiry to next stage
-  app.patch('/api/enquiries/:id/advance', async (req, res) => {
-    try {
-      const inst = getInstituteId(req);
-      const enquiryId = req.params.id;
+  app.patch(
+    '/api/enquiries/:id/advance',
+    authenticated,
+    requireRole('ADMIN', 'STAFF'),
+    async (req: AuthenticatedRequest, res) => {
+      try {
+        const inst = req.auth!.instituteId;
+        const enquiryId = String(req.params.id ?? '');
 
       if (!UUID.test(enquiryId)) {
         res.status(400).json({ error: 'invalid enquiry id' });
@@ -523,8 +569,8 @@ export function createApp(pool: pg.Pool): Express {
     }
   });
 
-  // Attack endpoint for testing data isolation - only enabled in development
-  if (process.env.NODE_ENV !== 'production') {
+  // Attack endpoint for testing RLS data isolation - ONLY enabled in test mode
+  if (process.env.NODE_ENV === 'test') {
     const attacks: Record<string, string> = {
       read: 'select id from people where institute_id = $1',
       update: "update people set name = 'hacked' where institute_id = $1",

@@ -373,3 +373,57 @@ Jobs are enqueued with `POST /api/jobs` using `{ "kind": "...", "payload": {} }`
 Run `npm test` and `npm run test:isolation` before deployment. The latter includes explicit checks for the global operational tables and ops-token authorization. `scripts/protect-main.sh Majidsiddque/CRM` must be run by a GitHub administrator to make the `build` status a merge requirement; a workflow step by itself does not configure GitHub branch protection.
 
 See `EXPERIMENT_RESULTS.md` for verified local and external status, and `REGISTRATIONS_TRACKER.csv` for account follow-ups.
+
+## Meta WhatsApp Cloud API Experiment
+
+Phase 1 provides a standalone script (`scripts/send-whatsapp-test.mjs`) that sends one template message directly to the official **Meta WhatsApp Business Platform — WhatsApp Cloud API** using Node.js built-in `fetch`. It runs independently of Express, PostgreSQL, Docker, and the frontend.
+
+### Official Meta Documentation
+
+- [WhatsApp Cloud API — Get Started](https://developers.facebook.com/docs/whatsapp/cloud-api/get-started)
+- [WhatsApp Cloud API — Messages Reference](https://developers.facebook.com/docs/whatsapp/cloud-api/reference/messages)
+- [WhatsApp Cloud API — Webhooks](https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks)
+- [System User Access Tokens](https://developers.facebook.com/docs/whatsapp/business-management-api/get-started#system-user-access-tokens)
+
+### Prerequisites in Meta App Dashboard
+
+1. **Create a Meta Business App** with the **WhatsApp** product added.
+   - *Note:* New Facebook accounts may see *"Facebook Account Too New To Create A Business."* An eligible Meta account or existing Meta Business Portfolio is required before live credentials can be generated.
+2. **Temporary Access Token:** Open **Meta App Dashboard → WhatsApp → API Setup** and copy the **Temporary access token**.
+   - Temporary access tokens expire after **24 hours** for security. When a token expires, Meta returns HTTP `401` (error code `190`) and you must generate a new token (or create a permanent System User access token in Meta Business Settings for later phases).
+3. **Phone Number ID:** On the same **WhatsApp → API Setup** page, under **From** (test number), copy the numeric **Phone number ID** (this is not the phone number itself).
+4. **WhatsApp Business Account ID (WABA ID):** Located immediately next to **Phone number ID** on **WhatsApp → API Setup** (needed in later phases for template management and account configuration).
+5. **Add and Verify a Test Recipient:** Under **To** on **WhatsApp → API Setup**, click **Manage phone number list**, add your recipient phone number with country code, and enter the verification code sent to WhatsApp. Meta's test number can only message verified recipients in this list.
+
+### Configure `.env`
+
+Copy `.env.example` to `.env` (never commit `.env`) and fill in the WhatsApp variables:
+
+```env
+WHATSAPP_ACCESS_TOKEN=<meta_temporary_or_system_user_access_token>
+WHATSAPP_PHONE_NUMBER_ID=<numeric_phone_number_id>
+WHATSAPP_TEST_RECIPIENT=<international_number_with_country_code>
+WHATSAPP_GRAPH_API_VERSION=v27.0
+WHATSAPP_TEST_TEMPLATE_NAME=hello_world
+WHATSAPP_TEST_TEMPLATE_LANGUAGE=en_US
+```
+
+### Run the Standalone Test Sender
+
+```bash
+npm run whatsapp:test
+```
+
+The script validates all environment variables locally, sends **one** `POST` request to `https://graph.facebook.com/{WHATSAPP_GRAPH_API_VERSION}/{WHATSAPP_PHONE_NUMBER_ID}/messages` with `Authorization: Bearer <WHATSAPP_ACCESS_TOKEN>`, and never retries automatically.
+
+### Interpreting the Provider Response
+
+On success (HTTP `200`), the script prints:
+
+- **Provider:** `Meta WhatsApp Cloud API`
+- **HTTP status:** `200`
+- **Messaging product:** `whatsapp`
+- **Provider message ID (`wamid`):** Meta's unique message identifier (e.g., `wamid.HBg...`)
+- **Recipient identifier:** The `wa_id` returned by Meta
+
+**Important — Acceptance vs. Delivery:** A `200 OK` response containing a `wamid` means **Meta accepted the API request for processing**. It does **not** guarantee that WhatsApp delivered the message to the recipient's device (delivery can still fail due to an unregistered number, blocked sender, or policy limits). Actual delivery confirmation (`sent`, `delivered`, `failed`) will be implemented in a later phase using Meta webhooks.

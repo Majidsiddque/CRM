@@ -1,6 +1,14 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import {
+  createAuthenticatedTestUser,
+  ensureTestJwtEnv,
+  getTestAuthDatabaseUrl,
+  TEST_JWT_SECRET,
+} from './helpers/testAuth.js';
+import { getTestDatabaseUrl } from './helpers/testDatabase.js';
 
 const PORT = 3100;
 const BASE_URL = `http://127.0.0.1:${PORT}`;
@@ -8,7 +16,10 @@ const BASE_URL = `http://127.0.0.1:${PORT}`;
 const instituteA = '11111111-1111-1111-1111-111111111111';
 const instituteB = '22222222-2222-2222-2222-222222222222';
 
+const authPool = new pg.Pool({ connectionString: getTestAuthDatabaseUrl() });
 let server: ChildProcess;
+let tokenA = '';
+let tokenB = '';
 
 async function waitForServer() {
   for (let i = 0; i < 30; i++) {
@@ -54,22 +65,38 @@ async function attack(action: string) {
 
 describe('API and institute data isolation', () => {
   beforeAll(async () => {
+    ensureTestJwtEnv();
     server = spawn(
       process.execPath,
       ['--import', 'tsx', 'src/index.ts'],
       {
         env: {
           ...process.env,
+          // Never inherit a development database: the child gets the validated test DB only.
+          NODE_ENV: 'test',
+          DATABASE_URL: getTestDatabaseUrl(),
+          AUTH_DATABASE_URL: getTestAuthDatabaseUrl(),
+          AUTH_JWT_SECRET: process.env.AUTH_JWT_SECRET ?? TEST_JWT_SECRET,
+          AUTH_JWT_ISSUER: process.env.AUTH_JWT_ISSUER ?? 'crm-api',
+          AUTH_JWT_AUDIENCE: process.env.AUTH_JWT_AUDIENCE ?? 'crm-client',
+          // The queue worker must not poll the shared jobs table during API tests.
+          JOB_WORKER: 'off',
           PORT: String(PORT),
         },
         stdio: 'ignore',
       },
     );
 
+    const userA = await createAuthenticatedTestUser(authPool, instituteA, 'ADMIN');
+    const userB = await createAuthenticatedTestUser(authPool, instituteB, 'ADMIN');
+    tokenA = userA.accessToken;
+    tokenB = userB.accessToken;
+
     await waitForServer();
   }, 40000);
 
   afterAll(async () => {
+    await authPool.end();
     if (!server || server.exitCode !== null) {
       return;
     }
@@ -109,9 +136,9 @@ describe('API and institute data isolation', () => {
   });
 
   it('should return 1000 people for Institute A', async () => {
-    const response = await fetch(
-      `${BASE_URL}/api/people?institute=${instituteA}`,
-    );
+    const response = await fetch(`${BASE_URL}/api/people`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    });
 
     expect(response.status).toBe(200);
 
@@ -129,9 +156,9 @@ describe('API and institute data isolation', () => {
   });
 
   it('should return 1000 people for Institute B', async () => {
-    const response = await fetch(
-      `${BASE_URL}/api/people?institute=${instituteB}`,
-    );
+    const response = await fetch(`${BASE_URL}/api/people`, {
+      headers: { Authorization: `Bearer ${tokenB}` },
+    });
 
     expect(response.status).toBe(200);
 
@@ -148,16 +175,12 @@ describe('API and institute data isolation', () => {
     ).toBe(true);
   });
 
-  it('should return zero people for an unknown institute', async () => {
+  it('should reject unauthenticated requests to /api/people', async () => {
     const response = await fetch(
       `${BASE_URL}/api/people?institute=33333333-3333-3333-3333-333333333333`,
     );
 
-    expect(response.status).toBe(200);
-
-    const data = await response.json();
-
-    expect(data.total).toBe(0);
+    expect(response.status).toBe(401);
   });
 
   it('should block cross-institute read', async () => {

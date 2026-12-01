@@ -11,11 +11,14 @@
     "test:isolation": "vitest run tests/isolation.test.ts tests/experiment-isolation.test.ts",
     "build": "tsc",
     "start:dev": "tsx src/index.ts",
-    "dev": "docker compose up -d --wait && node --env-file-if-exists=.env --import tsx src/index.ts",
+    "dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default && node --env-file-if-exists=.env --import tsx src/index.ts",
     "test:all": "vitest run",
     "dev:reset": "docker compose down -v",
+    "db:migrate": "node --env-file-if-exists=.env scripts/run-migrations.mjs",
+    "db:migrate:dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default",
     "db:seed": "docker compose exec -T db psql -U postgres -d postgres -f /docker-entrypoint-initdb.d/2-seed.sql",
-    "db:psql": "docker compose exec db psql -U postgres -d postgres"
+    "db:psql": "docker compose exec db psql -U postgres -d postgres",
+    "whatsapp:test": "node --env-file-if-exists=.env scripts/send-whatsapp-test.mjs"
   },
   "keywords": [],
   "author": "",
@@ -25,7 +28,9 @@
     "@aws-sdk/client-s3": "^3.1179.0",
     "@aws-sdk/client-secrets-manager": "^3.1179.0",
     "@aws-sdk/s3-request-presigner": "^3.1179.0",
+    "argon2": "^0.45.2",
     "express": "^5.3.0",
+    "jose": "^6.2.18",
     "pg": "^8.23.1"
   },
   "devDependencies": {
@@ -38,5 +43,8 @@
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.74.0",
     "vitest": "^4.1.12"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

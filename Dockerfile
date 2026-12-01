@@ -21,6 +21,7 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/db ./db
 COPY public ./public
+COPY scripts/run-migrations.mjs ./scripts/run-migrations.mjs
 USER node
 EXPOSE 3000
 CMD ["node", "dist/index.js"]

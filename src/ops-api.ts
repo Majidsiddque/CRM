@@ -1,17 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import express from 'express';
-import type { Request, Response } from 'express';
 import type pg from 'pg';
-
-function requireOps(req: Request, res: Response): boolean {
-  const token = process.env.OPS_TOKEN;
-  if (!token || req.header('x-ops-token') !== token) {
-    res.status(401).json({ error: 'valid x-ops-token required' });
-    return false;
-  }
-  return true;
-}
+import { requireOps } from './auth/middleware.js';
 
 function parseCsv(source: string): Record<string, string>[] {
   const lines = source.trim().split(/\r?\n/);

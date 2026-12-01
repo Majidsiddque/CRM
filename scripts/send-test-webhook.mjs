@@ -10,6 +10,7 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
+import pg from 'pg';
 
 const base = process.argv[2] ?? 'http://127.0.0.1:3000';
 const payloadPath = process.argv[3];
@@ -62,9 +63,24 @@ for (const attempt of [1, 2]) {
   console.log(`delivery ${attempt}: HTTP ${res.status}`, await res.json());
 }
 
-const listResponse = await fetch(`${base}/api/payments?institute=${paymentInstitute}`);
-if (!listResponse.ok) throw new Error(`Could not verify recorded payment (HTTP ${listResponse.status}).`);
-const list = await listResponse.json();
-const n = list.rows.filter((r) => r.razorpay_payment_id === paymentId).length;
+const pool = new pg.Pool({
+  connectionString:
+    process.env.DATABASE_URL ?? 'postgres://app_user:change_me@127.0.0.1:55432/postgres',
+});
+const client = await pool.connect();
+let n;
+try {
+  await client.query('begin');
+  await client.query("select set_config('app.institute_id', $1, true)", [paymentInstitute]);
+  const r = await client.query(
+    'select count(*)::int as n from payments where razorpay_payment_id = $1',
+    [paymentId],
+  );
+  n = r.rows[0]?.n ?? 0;
+} finally {
+  await client.query('rollback').catch(() => undefined);
+  client.release();
+  await pool.end();
+}
 console.log(`payments recorded for ${paymentId}: ${n}  ${n === 1 ? 'OK (exactly one)' : 'PROBLEM'}`);
-process.exit(n === 1 ? 0 : 1);
+process.exitCode = n === 1 ? 0 : 1;

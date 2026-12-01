@@ -30,7 +30,14 @@ jobs:
 
     env:
       PGPASSWORD: pg
-      DATABASE_URL: postgres://app_user:change_me@localhost:5432/postgres
+      DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
+      AUTH_DATABASE_URL: postgres://auth_app_user:auth_test_pw@localhost:5432/crm_test
+      # Tests refuse to run unless this matches the exact allowlist in tests/helpers/testDatabase.ts.
+      TEST_DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
+      TEST_AUTH_DATABASE_URL: postgres://auth_app_user:auth_test_pw@localhost:5432/crm_test
+      AUTH_JWT_SECRET: ci-only-test-jwt-secret-at-least-32-bytes-long-0001
+      AUTH_JWT_ISSUER: crm-api
+      AUTH_JWT_AUDIENCE: crm-client
 
     steps:
       - name: Checkout code
@@ -42,6 +49,9 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
       - name: Install dependencies
         run: npm ci
 
@@ -51,17 +61,33 @@ jobs:
       - name: Check TypeScript types
         run: npm run typecheck
 
+      - name: Validate staging Terraform configuration
+        working-directory: infra/staging
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false
+          terraform validate
+
       - name: Setup database schema
-        run: psql -h localhost -U postgres -d postgres -f db/schema.sql
+        run: |
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE crm_test"
+          psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/schema.sql
+
+      - name: Apply database migrations
+        run: |
+          node scripts/run-migrations.mjs
+          psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -c "ALTER ROLE auth_app_user WITH PASSWORD 'auth_test_pw';"
+        env:
+          MIGRATION_DATABASE_URL: postgres://postgres:pg@localhost:5432/crm_test
 
       - name: Seed test records
-        run: psql -h localhost -U postgres -d postgres -f db/seed.sql
+        run: psql -h localhost -U postgres -d crm_test -v ON_ERROR_STOP=1 -f db/seed.sql
 
-      - name: Run application tests
-        run: npm test
+      - name: Run full test suite
+        run: npm run test:all
 
-      # REQUIRED STEP: Nandini's data separation tests. If any institute can
-      # read, change, delete or add another institute's rows, this fails and
+      # REQUIRED STEP: data separation tests. If any institute can read,
+      # change, delete or add another institute's rows, this fails and
       # nothing can be merged or deployed.
       - name: Run data separation tests (required)
         run: npm run test:isolation
@@ -76,7 +102,9 @@ jobs:
           node scripts/send-test-webhook.mjs
         env:
           RAZORPAY_WEBHOOK_SECRET: test-secret-for-ci
-          DATABASE_URL: postgres://app_user:change_me@localhost:5432/postgres
+          DATABASE_URL: postgres://app_user:change_me@localhost:5432/crm_test
+          AUTH_DATABASE_URL: postgres://auth_app_user:auth_test_pw@localhost:5432/crm_test
+          AUTH_JWT_SECRET: ci-only-test-jwt-secret-at-least-32-bytes-long-0001
           PORT: "3000"
 
       - name: Build application
@@ -86,9 +114,8 @@ jobs:
         run: docker build -t crm-backend:ci .
 
   # Deploys the backend to the staging copy, only from main, only after every
-  # check above (including the data separation tests) has passed.
-  # Skipped cleanly until the repository variable AWS_ROLE_ARN exists
-  # (set it after `terraform apply`, see infra/staging/README.md).
+  # check above (including auth, messaging, ops, and isolation tests) has passed.
+  # Skipped cleanly until the repository variable AWS_ROLE_ARN exists.
   deploy-staging:
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
@@ -129,23 +156,44 @@ jobs:
 
       - name: Register new task definition revision
         run: |
+          set -euo pipefail
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
           BUCKET="${NAME}-${ACCOUNT_ID}-videos"
           DATABASE_URL_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/database-url" --query ARN --output text)
+          AUTH_DATABASE_URL_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/auth-database-url" --query ARN --output text)
+          AUTH_JWT_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/auth-jwt-secret" --query ARN --output text)
           OPS_TOKEN_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/ops-token" --query ARN --output text)
           RAZORPAY_KEY_ID_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-id" --query ARN --output text)
           RAZORPAY_KEY_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-secret" --query ARN --output text)
           RAZORPAY_WEBHOOK_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-webhook-secret" --query ARN --output text)
+
           aws ecs describe-task-definition --task-definition "${NAME}-backend" \
             --query taskDefinition > current.json
-          jq --arg img "$IMAGE" --arg bucket "$BUCKET" --arg region "$AWS_REGION" \
-            --arg storage_limit "$STORAGE_LIMIT_BYTES" --arg max_attempts "$JOB_MAX_ATTEMPTS" \
+
+          if ! jq -e 'any(.containerDefinitions[0].environment[]?; .name == "NODE_ENV" and .value == "production")' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing NODE_ENV=production. Apply updated infra/staging Terraform so Secure cookies and production guards are active."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].environment[]?; .name == "AUTH_ALLOWED_ORIGINS" and (.value | test("^https://[^*]+$")))' current.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing an explicit HTTPS AUTH_ALLOWED_ORIGINS value (wildcards forbidden). Set auth_allowed_origins in infra/staging and apply Terraform."
+            exit 1
+          fi
+
+          jq \
+            --arg img "$IMAGE" \
+            --arg bucket "$BUCKET" \
+            --arg region "$AWS_REGION" \
+            --arg storage_limit "$STORAGE_LIMIT_BYTES" \
+            --arg max_attempts "$JOB_MAX_ATTEMPTS" \
             --arg machine_debug "$MACHINE_DEBUG_LOG" \
-            --arg database_url_arn "$DATABASE_URL_ARN" --arg ops_token_arn "$OPS_TOKEN_ARN" \
+            --arg database_url_arn "$DATABASE_URL_ARN" \
+            --arg auth_database_url_arn "$AUTH_DATABASE_URL_ARN" \
+            --arg auth_jwt_secret_arn "$AUTH_JWT_SECRET_ARN" \
+            --arg ops_token_arn "$OPS_TOKEN_ARN" \
             --arg razorpay_key_id_arn "$RAZORPAY_KEY_ID_ARN" \
             --arg razorpay_key_secret_arn "$RAZORPAY_KEY_SECRET_ARN" \
-            --arg razorpay_webhook_secret_arn "$RAZORPAY_WEBHOOK_SECRET_ARN" '
-            del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
+            --arg razorpay_webhook_secret_arn "$RAZORPAY_WEBHOOK_SECRET_ARN" \
+            'del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
                 .compatibilities, .registeredAt, .registeredBy)
             | (.containerDefinitions[0].environment // []) as $oldEnv
             | (.containerDefinitions[0].secrets // []) as $oldSecrets
@@ -161,48 +209,91 @@ jobs:
                   {name:"RDS_CA_CERT_PATH",value:"/app/rds-global-bundle.pem"}
                 ])
             | .containerDefinitions[0].secrets =
-                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "OPS_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET")] + [
+                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "AUTH_DATABASE_URL" and .name != "AUTH_JWT_SECRET" and .name != "OPS_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET")] + [
                   {name:"DATABASE_URL",valueFrom:$database_url_arn},
+                  {name:"AUTH_DATABASE_URL",valueFrom:$auth_database_url_arn},
+                  {name:"AUTH_JWT_SECRET",valueFrom:$auth_jwt_secret_arn},
                   {name:"OPS_TOKEN",valueFrom:$ops_token_arn},
                   {name:"RAZORPAY_KEY_ID",valueFrom:$razorpay_key_id_arn},
                   {name:"RAZORPAY_KEY_SECRET",valueFrom:$razorpay_key_secret_arn},
                   {name:"RAZORPAY_WEBHOOK_SECRET",valueFrom:$razorpay_webhook_secret_arn}
                 ])' current.json > next.json
+
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "DATABASE_URL" and (.valueFrom | length > 0))' next.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required DATABASE_URL secret."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "AUTH_DATABASE_URL" and (.valueFrom | length > 0))' next.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required AUTH_DATABASE_URL secret."
+            exit 1
+          fi
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "AUTH_JWT_SECRET" and (.valueFrom | length > 0))' next.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the required AUTH_JWT_SECRET secret."
+            exit 1
+          fi
+
           ARN=$(aws ecs register-task-definition --cli-input-json file://next.json \
             --query taskDefinition.taskDefinitionArn --output text)
           echo "TASK_DEF_ARN=$ARN" >> "$GITHUB_ENV"
 
+      - name: Register migration task definition revision
+        run: |
+          set -euo pipefail
           aws ecs describe-task-definition --task-definition "${NAME}-db-migrate" \
-            --query taskDefinition > migrate-current.json
+            --query taskDefinition > current-migrate.json
           jq --arg img "$IMAGE" '
             del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
                 .compatibilities, .registeredAt, .registeredBy)
-            | .containerDefinitions[0].image = $img' migrate-current.json > migrate-next.json
-          aws ecs register-task-definition --cli-input-json file://migrate-next.json \
-            --query taskDefinition.taskDefinitionArn --output text
+            | .containerDefinitions[0].image = $img
+            | .containerDefinitions[0].command = ["node", "dist/migrate-staging.js"]' \
+            current-migrate.json > next-migrate.json
+          MIGRATE_ARN=$(aws ecs register-task-definition --cli-input-json file://next-migrate.json \
+            --query taskDefinition.taskDefinitionArn --output text)
+          echo "MIGRATE_TASK_DEF_ARN=$MIGRATE_ARN" >> "$GITHUB_ENV"
 
-      - name: Apply repeatable staging schema migration
+      # Runs baseline schema + role setup + numbered migrations (001..008+) once in
+      # a dedicated Fargate task before the application service is updated.
+      - name: Run one-off staging database migration task
         run: |
-          NETWORK=$(aws ecs describe-services --cluster "$NAME" --services "${NAME}-backend" \
-            --query 'services[0].networkConfiguration.awsvpcConfiguration' --output json)
-          SUBNETS=$(echo "$NETWORK" | jq -r '.subnets | join(",")')
-          SECURITY_GROUPS=$(echo "$NETWORK" | jq -r '.securityGroups | join(",")')
-          TASK_ARN=$(aws ecs run-task --cluster "$NAME" --launch-type FARGATE \
-            --task-definition "${NAME}-db-migrate" \
-            --network-configuration "awsvpcConfiguration={subnets=[${SUBNETS}],securityGroups=[${SECURITY_GROUPS}],assignPublicIp=ENABLED}" \
-            --region "$AWS_REGION" --query 'tasks[0].taskArn' --output text)
-          if [ -z "$TASK_ARN" ] || [ "$TASK_ARN" = "None" ]; then
-            echo "Could not start the schema migration task"
+          set -euo pipefail
+          NET_CFG=$(aws ecs describe-services \
+            --cluster "$NAME" \
+            --services "${NAME}-backend" \
+            --query 'services[0].networkConfiguration' \
+            --output json)
+          if [ -z "$NET_CFG" ] || [ "$NET_CFG" = "null" ]; then
+            echo "::error::Could not read networkConfiguration from ECS service ${NAME}-backend."
             exit 1
           fi
-          aws ecs wait tasks-stopped --cluster "$NAME" --tasks "$TASK_ARN" --region "$AWS_REGION"
-          EXIT_CODE=$(aws ecs describe-tasks --cluster "$NAME" --tasks "$TASK_ARN" --region "$AWS_REGION" \
-            --query 'tasks[0].containers[0].exitCode' --output text)
-          echo "Migration task exit code: $EXIT_CODE"
+
+          RUN_OUT=$(aws ecs run-task \
+            --cluster "$NAME" \
+            --launch-type FARGATE \
+            --task-definition "$MIGRATE_TASK_DEF_ARN" \
+            --network-configuration "$NET_CFG" \
+            --count 1 \
+            --output json)
+
+          FAILURE_COUNT=$(echo "$RUN_OUT" | jq '.failures | length')
+          TASK_ARN=$(echo "$RUN_OUT" | jq -r '.tasks[0].taskArn // empty')
+          if [ "$FAILURE_COUNT" -gt 0 ] || [ -z "$TASK_ARN" ]; then
+            echo "::error::Failed to launch migration ECS task."
+            echo "$RUN_OUT" | jq -c '.failures'
+            exit 1
+          fi
+
+          echo "Migration task started: $TASK_ARN"
+          aws ecs wait tasks-stopped --cluster "$NAME" --tasks "$TASK_ARN"
+
+          DESC=$(aws ecs describe-tasks --cluster "$NAME" --tasks "$TASK_ARN" --output json)
+          STOP_CODE=$(echo "$DESC" | jq -r '.tasks[0].stopCode // "unknown"')
+          STOPPED_REASON=$(echo "$DESC" | jq -r '.tasks[0].stoppedReason // "none"')
+          EXIT_CODE=$(echo "$DESC" | jq -r '(.tasks[0].containers[0].exitCode) // "null"')
+          CONTAINER_REASON=$(echo "$DESC" | jq -r '(.tasks[0].containers[0].reason) // "none"')
+
+          echo "Migration task stopped (stopCode=${STOP_CODE}, exitCode=${EXIT_CODE})."
           if [ "$EXIT_CODE" != "0" ]; then
-            aws ecs describe-tasks --cluster "$NAME" --tasks "$TASK_ARN" --region "$AWS_REGION" \
-              --query 'tasks[0].{lastStatus:lastStatus,stoppedReason:stoppedReason,containers:containers[*].{name:name,reason:reason,exitCode:exitCode}}' \
-              --output json
+            echo "::error::Staging migration task failed (exitCode=${EXIT_CODE}, stopCode=${STOP_CODE}, stoppedReason=${STOPPED_REASON}, containerReason=${CONTAINER_REASON}). Aborting deployment before updating ${NAME}-backend."
             exit 1
           fi
 
@@ -212,21 +303,26 @@ jobs:
             --task-definition "$TASK_DEF_ARN" > /dev/null
           aws ecs wait services-stable --cluster "$NAME" --services "${NAME}-backend"
 
-      - name: Check the health address answers "running"
+      - name: Check health and readiness endpoints
+        env:
+          STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: |
-          DNS=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
-            --query 'LoadBalancers[0].DNSName' --output text)
-          echo "Checking http://$DNS/health"
-          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
-            "http://$DNS/health" | tee health.json
-          grep -q '"status":"running"' health.json
-
-      - name: Smoke-test database and machine receiving route
-        run: |
-          DNS=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
-            --query 'LoadBalancers[0].DNSName' --output text)
-          ORIGIN="http://$DNS"
-          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
-            "$ORIGIN/ready" | tee ready.json
-          grep -q '"database":"available"' ready.json
-          node scripts/fake-machine.mjs "$ORIGIN" "CI-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" --live=1
+          set -euo pipefail
+          if [ -n "$STAGING_BASE_URL" ]; then
+            echo "Checking ${STAGING_BASE_URL}/health and /ready over HTTPS"
+            curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
+              "${STAGING_BASE_URL}/health" | tee health.json
+            grep -q '"status":"running"' health.json
+            curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors \
+              "${STAGING_BASE_URL}/ready" | tee ready.json
+            grep -q '"database":"available"' ready.json
+          else
+            DNS=$(aws elbv2 describe-load-balancers --names "${NAME}-alb" \
+              --query 'LoadBalancers[0].DNSName' --output text)
+            echo "STAGING_BASE_URL not set; verifying HTTP->HTTPS 301 redirect on http://$DNS/health"
+            STATUS=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' "http://$DNS/health")
+            if [ "$STATUS" != "301" ]; then
+              echo "::error::Expected HTTP 301 redirect to HTTPS on http://$DNS/health, got ${STATUS}"
+              exit 1
+            fi
+          fi

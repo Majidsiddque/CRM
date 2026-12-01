@@ -4,6 +4,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import express from 'express';
 import type { Router } from 'express';
 import type pg from 'pg';
+import { requireOps } from './auth/middleware.js';
 
 function config() {
   const endpoint = process.env.S3_ENDPOINT;
@@ -28,14 +29,6 @@ function signedUrl(key: string, expires: number): Promise<string> {
 
 export function videoRoutes(pool: pg.Pool): Router {
   const r = express.Router();
-  const requireOps = (req: express.Request, res: express.Response): boolean => {
-    const token = process.env.OPS_TOKEN;
-    if (!token || req.header('x-ops-token') !== token) {
-      res.status(401).json({ error: 'valid x-ops-token required' });
-      return false;
-    }
-    return true;
-  };
   r.post('/api/videos', (req, res, next) => requireOps(req, res) ? next() : undefined,
     express.raw({ type: () => true, limit: '50mb', inflate: false }), async (req, res) => {
     let c: pg.PoolClient | undefined;

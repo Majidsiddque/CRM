@@ -1,3 +1,17 @@
 node_modules
 dist
 .env
+
+# Temporary root-level experiment artifacts
+/*.mp4
+/report.json
+/resp_*.json
+
+# Local Terraform artifacts
+infra/**/.terraform/
+infra/**/*.tfstate
+infra/**/*.tfstate.*
+infra/**/*.tfplan
+infra/**/*.plan
+infra/**/plan.txt
+infra/**/terraform.tfvars
