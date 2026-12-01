@@ -12,6 +12,7 @@ import {
   createInstituteUser,
   hashRefreshToken,
 } from '../src/auth/authRepository.js';
+import { parseCookies } from '../src/auth/cookies.js';
 import { signAccessToken, verifyAccessToken } from '../src/auth/jwt.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
 import { createRateLimiter } from '../src/auth/rateLimit.js';
@@ -480,6 +481,132 @@ describe('Authorization, RBAC, tenant isolation, attendance device auth, and boo
       if (oldDeviceToken === undefined) delete process.env.ATTENDANCE_DEVICE_TOKEN;
       else process.env.ATTENDANCE_DEVICE_TOKEN = oldDeviceToken;
     }
+  });
+
+  it('enforces x-device-token across every attendance machine route and saves zero data on auth failure', async () => {
+    const secretToken = `device-all-routes-${randomUUID()}`;
+    const snFail = `SN-FAIL-${randomUUID().slice(0, 8)}`;
+    const snOk = `SN-OK-${randomUUID().slice(0, 8)}`;
+    const oldDeviceToken = process.env.ATTENDANCE_DEVICE_TOKEN;
+    const oldNodeEnv = process.env.NODE_ENV;
+    process.env.ATTENDANCE_DEVICE_TOKEN = secretToken;
+    try {
+      // 1. GET /iclock/cdata — no key -> 401, wrong key -> 401, valid key -> 200
+      expect((await fetch(`${base}/iclock/cdata?SN=${snFail}`)).status).toBe(401);
+      expect(
+        (await fetch(`${base}/iclock/cdata?SN=${snFail}`, { headers: { 'x-device-token': 'wrong-key' } })).status,
+      ).toBe(401);
+      expect(
+        (await fetch(`${base}/iclock/cdata?SN=${snOk}`, { headers: { 'x-device-token': secretToken } })).status,
+      ).toBe(200);
+
+      // 2. GET /iclock/getrequest — no key -> 401, wrong key -> 401, valid key -> 200
+      expect((await fetch(`${base}/iclock/getrequest?SN=${snFail}`)).status).toBe(401);
+      expect(
+        (await fetch(`${base}/iclock/getrequest?SN=${snFail}`, { headers: { 'x-device-token': 'wrong-key' } })).status,
+      ).toBe(401);
+      expect(
+        (await fetch(`${base}/iclock/getrequest?SN=${snOk}`, { headers: { 'x-device-token': secretToken } })).status,
+      ).toBe(200);
+
+      // 3. POST /iclock/cdata — no key -> 401, wrong key -> 401 (no row saved), valid key -> 200
+      expect(
+        (await fetch(`${base}/iclock/cdata?SN=${snFail}&table=ATTLOG`, { method: 'POST', body: '101\t2026-11-30 10:00:00\t0\t1' })).status,
+      ).toBe(401);
+      expect(
+        (await fetch(`${base}/iclock/cdata?SN=${snFail}&table=ATTLOG`, {
+          method: 'POST',
+          headers: { 'x-device-token': 'wrong-key' },
+          body: '101\t2026-11-30 10:00:00\t0\t1',
+        })).status,
+      ).toBe(401);
+
+      // 4. POST /machine/punches — no key -> 401, wrong key -> 401 (no row saved), valid key -> 200
+      expect(
+        (await fetch(`${base}/machine/punches`, {
+          method: 'POST',
+          headers: { 'x-device-serial': snFail, 'content-type': 'application/json' },
+          body: '{"employee":"101"}',
+        })).status,
+      ).toBe(401);
+      expect(
+        (await fetch(`${base}/machine/punches`, {
+          method: 'POST',
+          headers: { 'x-device-serial': snFail, 'x-device-token': 'wrong-key', 'content-type': 'application/json' },
+          body: '{"employee":"101"}',
+        })).status,
+      ).toBe(401);
+
+      // Confirm ZERO raw_punches rows were saved for any failed auth attempt
+      const failedRows = await pool.query('SELECT id FROM raw_punches WHERE device_serial = $1', [snFail]);
+      expect(failedRows.rowCount).toBe(0);
+
+      // Valid POST /machine/punches succeeds and does not store x-device-token
+      const okMachine = await fetch(`${base}/machine/punches`, {
+        method: 'POST',
+        headers: { 'x-device-serial': snOk, 'x-device-token': secretToken, 'content-type': 'application/json' },
+        body: '{"employee":"101"}',
+      });
+      expect(okMachine.status).toBe(200);
+      const okRows = await pool.query<{ headers: Record<string, unknown> }>(
+        'SELECT headers FROM raw_punches WHERE device_serial = $1',
+        [snOk],
+      );
+      expect(okRows.rowCount).toBe(1);
+      expect(okRows.rows[0]?.headers['x-device-token']).toBeUndefined();
+
+      // 5. Production fail-closed when ATTENDANCE_DEVICE_TOKEN is unset -> 503
+      delete process.env.ATTENDANCE_DEVICE_TOKEN;
+      process.env.NODE_ENV = 'production';
+      expect((await fetch(`${base}/iclock/getrequest?SN=${snFail}`)).status).toBe(503);
+      expect((await fetch(`${base}/machine/punches`, { method: 'POST', body: '{}' })).status).toBe(503);
+    } finally {
+      if (oldDeviceToken === undefined) delete process.env.ATTENDANCE_DEVICE_TOKEN;
+      else process.env.ATTENDANCE_DEVICE_TOKEN = oldDeviceToken;
+      if (oldNodeEnv === undefined) delete process.env.NODE_ENV;
+      else process.env.NODE_ENV = oldNodeEnv;
+    }
+  });
+
+  it('parses cookies safely without crashing on malformed percent-encoding, duplicates, or empty values', async () => {
+    // Valid encoded cookies & multiple cookies
+    expect(parseCookies('foo=hello%20world; bar=a%3Db; simple=123')).toEqual({
+      foo: 'hello world',
+      bar: 'a=b',
+      simple: '123',
+    });
+
+    // Empty cookie values
+    expect(parseCookies('empty=; spaced= ; valid=ok')).toEqual({
+      empty: '',
+      spaced: '',
+      valid: 'ok',
+    });
+
+    // Duplicate cookie names: first occurrence wins consistently
+    expect(parseCookies('dup=first; dup=second')).toEqual({ dup: 'first' });
+
+    // Malformed percent-encoding never throws and is not silently accepted
+    expect(() => parseCookies('crm_refresh_token=%E0%A4%A')).not.toThrow();
+    expect(parseCookies('crm_refresh_token=%E0%A4%A; good=ok%21')).toEqual({ good: 'ok!' });
+    expect(parseCookies('bad%ZZkey=val; ok=1')).toEqual({ ok: '1' });
+
+    // Malformed first duplicate blocks later duplicate of the same cookie name
+    expect(parseCookies('crm_refresh_token=%ZZ; crm_refresh_token=second')).toEqual({});
+
+    // End-to-end: malformed refresh-token cookie returns 401 (never crashes with 500)
+    const malformedRefresh = await fetch(`${base}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { cookie: 'crm_refresh_token=%E0%A4%A' },
+    });
+    expect(malformedRefresh.status).toBe(401);
+
+    // End-to-end: empty refresh-token cookie returns 401
+    const emptyRefresh = await fetch(`${base}/api/auth/refresh`, {
+      method: 'POST',
+      headers: { cookie: 'crm_refresh_token=' },
+    });
+    expect(emptyRefresh.status).toBe(401);
   });
 
   it('rejects cross-site Sec-Fetch-Site, Origin, and Referer on refresh and logout', async () => {

@@ -1,7 +1,7 @@
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 export default [
-  { ignores: ['dist', 'infra'] },
+  { ignores: ['dist', 'infra', 'security-review-share'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

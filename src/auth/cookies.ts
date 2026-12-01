@@ -8,17 +8,40 @@ import {
 
 /**
  * Parses an HTTP Cookie header into a key/value map without external middleware.
+ *
+ * Safety guarantees:
+ *   - Wraps every `decodeURIComponent` call in `try/catch` so malformed
+ *     percent-encoding never crashes Express requests.
+ *   - Ignores malformed entries and never silently accepts a malformed auth or
+ *     refresh-token cookie.
+ *   - Handles duplicate cookie names deterministically (first occurrence wins;
+ *     if the first occurrence is malformed, later duplicates are also ignored).
+ *   - Never logs raw cookie values or tokens.
  */
 export function parseCookies(cookieHeader: string | undefined): Record<string, string> {
   const result: Record<string, string> = {};
   if (!cookieHeader) return result;
+  const seen = new Set<string>();
   for (const part of cookieHeader.split(';')) {
     const eq = part.indexOf('=');
     if (eq <= 0) continue;
-    const key = part.slice(0, eq).trim();
-    const val = part.slice(eq + 1).trim();
-    if (key) {
-      result[key] = decodeURIComponent(val);
+    const rawKey = part.slice(0, eq).trim();
+    const rawVal = part.slice(eq + 1).trim();
+    if (!rawKey) continue;
+
+    let key: string;
+    try {
+      key = decodeURIComponent(rawKey);
+    } catch {
+      continue;
+    }
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    try {
+      result[key] = decodeURIComponent(rawVal);
+    } catch {
+      // Malformed percent-encoding: skip without crashing or accepting.
     }
   }
   return result;
