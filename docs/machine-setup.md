@@ -5,7 +5,7 @@ The physical machine has not arrived and its manufacturer/model, serial, and sam
 | Machine field | Staging value |
 | --- | --- |
 | Protocol / mode | HTTP push (ADMS/Push) |
-| Server host | `crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com` |
+| Server host | `<STAGING_ALB_HOSTNAME>` |
 | Port | `80` |
 | Path / endpoint | `/iclock/cdata` |
 | Serial number | The exact serial printed on the machine; not supplied yet |
@@ -23,15 +23,15 @@ The receiving endpoint stores raw request bytes, headers, method, URL, and devic
 After deployment, confirm `GET /ready` returns `{"status":"running","database":"available"}`. From the repository root:
 
 ```powershell
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-STAGING-DEDUP --twice
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-STAGING-CLOCK --clock-offset-minutes=120
-node scripts/fake-machine.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com FAKE-STAGING-BACKLOG --backlog=3
+node scripts/fake-machine.mjs http://<STAGING_ALB_HOSTNAME> FAKE-STAGING-DEDUP --twice
+node scripts/fake-machine.mjs http://<STAGING_ALB_HOSTNAME> FAKE-STAGING-CLOCK --clock-offset-minutes=120
+node scripts/fake-machine.mjs http://<STAGING_ALB_HOSTNAME> FAKE-STAGING-BACKLOG --backlog=3
 ```
 
 For a one-request simulated outage, keep the local proxy running in terminal 1, then send the buffered duplicate batch through it in terminal 2:
 
 ```powershell
-node scripts/fake-machine-outage-proxy.mjs http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com 3301
+node scripts/fake-machine-outage-proxy.mjs http://<STAGING_ALB_HOSTNAME> 3301
 node scripts/fake-machine.mjs http://127.0.0.1:3301 FAKE-STAGING-OUTAGE --backlog=3 --twice
 ```
 

@@ -272,7 +272,7 @@ terraform plan
 terraform apply  # Only after review
 ```
 
-**Staging Environment**: http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com/health
+**Staging Environment**: http://<STAGING_ALB_HOSTNAME>/health
 
 ### CI/CD
 

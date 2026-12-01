@@ -18,12 +18,18 @@ describe('staging ECS migration & HTTPS infrastructure security invariants', () 
     expect(dbTf).toContain('resource "aws_secretsmanager_secret" "database_url"');
     expect(dbTf).toContain('resource "aws_secretsmanager_secret" "auth_database_url"');
     expect(dbTf).toContain('resource "aws_secretsmanager_secret" "auth_jwt_secret"');
+    expect(dbTf).toContain('resource "aws_secretsmanager_secret" "attendance_device_token"');
     expect(dbTf).toMatch(
-      /data "aws_iam_policy_document" "backend_secrets"[\s\S]*?aws_secretsmanager_secret\.database_url\.arn[\s\S]*?aws_secretsmanager_secret\.auth_database_url\.arn[\s\S]*?aws_secretsmanager_secret\.auth_jwt_secret\.arn/,
+      /data "aws_iam_policy_document" "backend_secrets"[\s\S]*?aws_secretsmanager_secret\.database_url\.arn[\s\S]*?aws_secretsmanager_secret\.auth_database_url\.arn[\s\S]*?aws_secretsmanager_secret\.auth_jwt_secret\.arn[\s\S]*?aws_secretsmanager_secret\.attendance_device_token\.arn/,
+    );
+    expect(mainTf).toMatch(
+      /resource "aws_ecs_task_definition" "backend"[\s\S]*?name\s*=\s*"ATTENDANCE_DEVICE_TOKEN"[\s\S]*?valueFrom\s*=\s*aws_secretsmanager_secret\.attendance_device_token\.arn/,
     );
     expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required DATABASE_URL secret');
     expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required AUTH_DATABASE_URL secret');
     expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required AUTH_JWT_SECRET secret');
+    expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required ATTENDANCE_DEVICE_TOKEN secret');
+    expect(ciYml).toContain('${NAME}/attendance-device-token');
   });
 
   it('configures the unified db-migrate ECS task with RDS master read and dual runtime secret initialization', () => {

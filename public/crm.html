@@ -448,8 +448,27 @@ const stages=['New','Counselling done','Admitted'];
 
 // slider
 const secs=['Home','Dashboard','Students','Courses','Enquiries','Pay'];let cur=0;
-$('#nav').innerHTML=secs.map((s,i)=>`<button onclick="go(${i})">${s}</button>`).join('');
-$('#dots').innerHTML=secs.map(()=>'<i></i>').join('');
+const ALLOWED_STATUSES = new Set(['Active', 'Pending', 'Inactive']);
+function safeStatusClass(status) {
+  return ALLOWED_STATUSES.has(status) ? status : 'Pending';
+}
+function el(tag, attrs = {}, text) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'className') node.className = v;
+    else if (k === 'style' && typeof v === 'object') Object.assign(node.style, v);
+    else if (k === 'dataset' && typeof v === 'object') Object.assign(node.dataset, v);
+    else node.setAttribute(k, String(v));
+  }
+  if (text !== undefined) node.textContent = String(text);
+  return node;
+}
+$('#nav').replaceChildren(...secs.map((s,i)=>{
+  const b = el('button', { type: 'button' }, s);
+  b.addEventListener('click', () => go(i));
+  return b;
+}));
+$('#dots').replaceChildren(...secs.map(()=>document.createElement('i')));
 function go(i){
   cur=Math.max(0,Math.min(5,i));
   $('#track').style.transform=`translateX(-${cur*16.666}%)`;
@@ -477,20 +496,29 @@ addEventListener('keydown',e=>{
 let tx=0;$('#track').addEventListener('touchstart',e=>tx=e.touches[0].clientX,{passive:true});
 $('#track').addEventListener('touchend',e=>{const d=e.changedTouches[0].clientX-tx;if(Math.abs(d)>80)go(cur+(d<0?1:-1))});
 
-// Loading, error, and empty states
+// Loading, error, and empty states (DOM textContent only — never innerHTML)
 function showLoading(containerId) {
-  const el = $(containerId);
-  if(el) el.innerHTML = '<div style="padding:40px;text-align:center;color:var(--mute)">Loading...</div>';
+  const target = $(containerId);
+  if (!target) return;
+  target.replaceChildren(
+    el('div', { style: { padding: '40px', textAlign: 'center', color: 'var(--mute)' } }, 'Loading...'),
+  );
 }
 
 function showError(containerId, message) {
-  const el = $(containerId);
-  if(el) el.innerHTML = `<div style="padding:40px;text-align:center;color:var(--bad)">Error: ${message}</div>`;
+  const target = $(containerId);
+  if (!target) return;
+  target.replaceChildren(
+    el('div', { style: { padding: '40px', textAlign: 'center', color: 'var(--bad)' } }, `Error: ${String(message ?? 'Unexpected error')}`),
+  );
 }
 
 function showEmpty(containerId, message) {
-  const el = $(containerId);
-  if(el) el.innerHTML = `<div style="padding:40px;text-align:center;color:var(--mute)">${message}</div>`;
+  const target = $(containerId);
+  if (!target) return;
+  target.replaceChildren(
+    el('div', { style: { padding: '40px', textAlign: 'center', color: 'var(--mute)' } }, String(message ?? '')),
+  );
 }
 
 // Home - Latest admissions
@@ -500,13 +528,29 @@ async function loadLiveAdmissions() {
     const response = await apiFetch('/api/students?sortBy=joined&sortOrder=desc&pageSize=4');
     const data = await response.json();
     const list = data.rows || [];
-    
+    const liveEl = $('#live');
+    const heading = el('h3', {}, 'Latest admissions');
+
     if(list.length === 0) {
-      $('#live').innerHTML = '<h3>Latest admissions</h3><div style="padding:20px;color:var(--mute)">No admissions yet</div>';
+      liveEl.replaceChildren(
+        heading,
+        el('div', { style: { padding: '20px', color: 'var(--mute)' } }, 'No admissions yet'),
+      );
       return;
     }
-    
-    $('#live').innerHTML='<h3>Latest admissions</h3>'+list.map((s,i)=>`<div class="item" style="animation-delay:${i*90}ms"><div><b>${s.name}</b><small>${s.course||'No course'} · ${s.city||'No city'}</small></div><span class="tag ${s.status}">${s.status}</span></div>`).join('');
+
+    const items = list.map((s, i) => {
+      const item = el('div', { className: 'item', style: { animationDelay: `${i * 90}ms` } });
+      const info = document.createElement('div');
+      info.append(
+        el('b', {}, s.name ?? ''),
+        el('small', {}, `${s.course || 'No course'} · ${s.city || 'No city'}`),
+      );
+      const tag = el('span', { className: `tag ${safeStatusClass(s.status)}` }, s.status ?? '');
+      item.append(info, tag);
+      return item;
+    });
+    liveEl.replaceChildren(heading, ...items);
   } catch(e) {
     showError('#live', e.message);
   }
@@ -527,32 +571,48 @@ async function drawDash(){
   }
   
   const d = dashboardData;
-  $('#stats').innerHTML=[
-    ['Total students', d.total_students||0],
-    ['Active', d.active_students||0],
-    ['Pending', d.pending_students||0],
-    ['Fees collected', '₹'+((d.fees_collected||0)/1000).toFixed(0)+'K']
-  ].map(([a,b])=>`<div class="card stat"><b>${b}</b><span>${a}</span></div>`).join('');
+  const statItems = [
+    ['Total students', Number(d.total_students) || 0],
+    ['Active', Number(d.active_students) || 0],
+    ['Pending', Number(d.pending_students) || 0],
+    ['Fees collected', '₹' + ((Number(d.fees_collected) || 0) / 1000).toFixed(0) + 'K'],
+  ];
+  $('#stats').replaceChildren(...statItems.map(([label, value]) => {
+    const card = el('div', { className: 'card stat' });
+    card.append(el('b', {}, value), el('span', {}, label));
+    return card;
+  }));
   
   // Monthly admissions chart
   const monthCounts = Array(11).fill(0);
   (d.admissions_by_month||[]).forEach(m => {
-    if(m.month >= 1 && m.month <= 11) monthCounts[m.month-1] = m.count;
+    if(m.month >= 1 && m.month <= 11) monthCounts[m.month-1] = Number(m.count) || 0;
   });
   const mx=Math.max(...monthCounts,1);
-  $('#bars').innerHTML=monthCounts.map((v,i)=>`<div><em data-h="${v/mx*100}">${v}</em>${mon[i]}</div>`).join('');
+  $('#bars').replaceChildren(...monthCounts.map((v, i) => {
+    const wrap = document.createElement('div');
+    const bar = el('em', { dataset: { h: String((v / mx) * 100) } }, v);
+    wrap.append(bar, document.createTextNode(mon[i]));
+    return wrap;
+  }));
   setTimeout(()=>document.querySelectorAll('.bars em').forEach(e=>e.style.height=e.dataset.h+'%'),60);
   
   // Status donut chart
-  const total = d.total_students || 1;
-  const active = ((d.active_students||0)/total*100);
-  const pending = ((d.pending_students||0)/total*100);
+  const total = Number(d.total_students) || 1;
+  const active = ((Number(d.active_students) || 0) / total * 100);
+  const pending = ((Number(d.pending_students) || 0) / total * 100);
   $('#donut').style.background=`conic-gradient(var(--ok) 0 ${active}%,var(--warn) ${active}% ${active+pending}%,var(--bad) ${active+pending}% 100%)`;
-  $('#legend').innerHTML=[
-    ['Active','ok',d.active_students||0],
-    ['Pending','warn',d.pending_students||0],
-    ['Inactive','bad',d.inactive_students||0]
-  ].map(([s,c,n])=>`<div><i style="background:var(--${c})"></i>${s}: ${n}</div>`).join('');
+  const legendItems = [
+    ['Active', 'ok', Number(d.active_students) || 0],
+    ['Pending', 'warn', Number(d.pending_students) || 0],
+    ['Inactive', 'bad', Number(d.inactive_students) || 0],
+  ];
+  $('#legend').replaceChildren(...legendItems.map(([label, colorVar, count]) => {
+    const row = document.createElement('div');
+    const dot = el('i', { style: { background: `var(--${colorVar})` } });
+    row.append(dot, document.createTextNode(`${label}: ${count}`));
+    return row;
+  }));
 }
 
 // Students
@@ -577,10 +637,29 @@ async function loadStudents() {
     const total = data.total || 0;
     const pages = Math.max(1, Math.ceil(total/PS));
     
+    const rowsEl = $('#rows');
     if(students.length === 0) {
-      $('#rows').innerHTML='<tr><td colspan=6 style="text-align:center;padding:40px;color:var(--mute)">No students found. Try adjusting your search.</td></tr>';
+      const tr = document.createElement('tr');
+      const td = el('td', { colspan: '6', style: { textAlign: 'center', padding: '40px', color: 'var(--mute)' } }, 'No students found. Try adjusting your search.');
+      tr.append(td);
+      rowsEl.replaceChildren(tr);
     } else {
-      $('#rows').innerHTML=students.map(s=>`<tr><td><b>${s.name}</b></td><td>${s.city||'-'}</td><td>${s.course||'-'}</td><td><span class="tag ${s.status}">${s.status}</span></td><td>${s.joined}</td><td><button class="del" onclick="deleteStudent('${s.id}')">Delete</button></td></tr>`).join('');
+      rowsEl.replaceChildren(...students.map((s) => {
+        const tr = document.createElement('tr');
+        const tdName = document.createElement('td');
+        tdName.append(el('b', {}, s.name ?? ''));
+        const tdCity = el('td', {}, s.city || '-');
+        const tdCourse = el('td', {}, s.course || '-');
+        const tdStatus = document.createElement('td');
+        tdStatus.append(el('span', { className: `tag ${safeStatusClass(s.status)}` }, s.status ?? ''));
+        const tdJoined = el('td', {}, s.joined ?? '');
+        const tdActions = document.createElement('td');
+        const delBtn = el('button', { className: 'del', type: 'button' }, 'Delete');
+        delBtn.addEventListener('click', () => deleteStudent(s.id));
+        tdActions.append(delBtn);
+        tr.append(tdName, tdCity, tdCourse, tdStatus, tdJoined, tdActions);
+        return tr;
+      }));
     }
     
     $('#info').textContent=`Page ${page+1} of ${pages} · ${total} students`;
@@ -606,7 +685,7 @@ document.querySelectorAll('th[data-k]').forEach(h=>h.onclick=()=>{
 async function deleteStudent(id){
   if(!confirm('Delete this student?')) return;
   try {
-    await apiFetch(`/api/students/${id}`, {method:'DELETE'});
+    await apiFetch(`/api/students/${encodeURIComponent(String(id))}`, {method:'DELETE'});
     toast('Student deleted');
     loadStudents();
   } catch(e) {
@@ -614,11 +693,20 @@ async function deleteStudent(id){
   }
 }
 
+function populateCourseOptions(selectId) {
+  const selectEl = $(selectId);
+  if (!selectEl || courses.length === 0) return;
+  selectEl.replaceChildren(...courses.map((c) => {
+    const opt = document.createElement('option');
+    opt.value = String(c.name ?? '');
+    opt.textContent = String(c.name ?? '');
+    return opt;
+  }));
+}
+
 function openAdd(){
   $('#fn').value=$('#fc').value='';
-  if(courses.length > 0) {
-    $('#fco').innerHTML=courses.map(c=>`<option>${c.name}</option>`).join('');
-  }
+  populateCourseOptions('#fco');
   dlg.showModal();
 }
 
@@ -658,7 +746,21 @@ async function loadCourses(){
       return;
     }
     
-    $('#car').innerHTML=courses.map(c=>`<div class="card c"><div class="ic">${c.icon||'📚'}</div><h3>${c.name}</h3><p>${c.description||''}</p><b>${c.fees||''}</b><div class="bar"><i style="width:${c.seats_filled||0}%"></i></div><small style="color:var(--mute)">${c.seats_filled||0}% seats filled</small></div>`).join('');
+    $('#car').replaceChildren(...courses.map((c) => {
+      const pct = Math.max(0, Math.min(100, Number(c.seats_filled) || 0));
+      const card = el('div', { className: 'card c' });
+      const bar = el('div', { className: 'bar' });
+      bar.append(el('i', { style: { width: `${pct}%` } }));
+      card.append(
+        el('div', { className: 'ic' }, c.icon || '📚'),
+        el('h3', {}, c.name ?? ''),
+        el('p', {}, c.description || ''),
+        el('b', {}, c.fees || ''),
+        bar,
+        el('small', { style: { color: 'var(--mute)' } }, `${pct}% seats filled`),
+      );
+      return card;
+    }));
   } catch(e) {
     showError('#car', e.message);
   }
@@ -679,21 +781,38 @@ async function loadEnquiries(){
 }
 
 function drawKan(){
-  $('#kan').innerHTML=stages.map((s,i)=>{
-    const stageEnq = enquiries.filter(e=>e.stage==i);
-    return `<div class="col"><h3>${s}<span>${stageEnq.length}</span></h3>${
-      stageEnq.length === 0 ? '<div style="padding:20px;color:var(--mute);text-align:center">No enquiries</div>' :
-      stageEnq.map(e=>`<div class="card enq"><b>${e.name}</b><small>${e.course}</small>${
-        i<2 ? `<button onclick="moveEnquiry('${e.id}')">Move to ${stages[i+1]}</button>` :
-        '<span class="tag Active">Admitted</span>'
-      }</div>`).join('')
-    }</div>`;
-  }).join('');
+  $('#kan').replaceChildren(...stages.map((stageLabel, i) => {
+    const stageEnq = enquiries.filter(e => e.stage == i);
+    const col = el('div', { className: 'col' });
+    const h3 = document.createElement('h3');
+    h3.append(document.createTextNode(stageLabel), el('span', {}, stageEnq.length));
+    col.append(h3);
+
+    if (stageEnq.length === 0) {
+      col.append(
+        el('div', { style: { padding: '20px', color: 'var(--mute)', textAlign: 'center' } }, 'No enquiries'),
+      );
+    } else {
+      for (const e of stageEnq) {
+        const card = el('div', { className: 'card enq' });
+        card.append(el('b', {}, e.name ?? ''), el('small', {}, e.course ?? ''));
+        if (i < 2) {
+          const btn = el('button', { type: 'button' }, `Move to ${stages[i + 1]}`);
+          btn.addEventListener('click', () => moveEnquiry(e.id));
+          card.append(btn);
+        } else {
+          card.append(el('span', { className: 'tag Active' }, 'Admitted'));
+        }
+        col.append(card);
+      }
+    }
+    return col;
+  }));
 }
 
 async function moveEnquiry(id){
   try {
-    await apiFetch(`/api/enquiries/${id}/advance`, {method:'PATCH'});
+    await apiFetch(`/api/enquiries/${encodeURIComponent(String(id))}/advance`, {method:'PATCH'});
     const enq = enquiries.find(e=>e.id===id);
     if(enq) {
       enq.stage++;
@@ -707,9 +826,7 @@ async function moveEnquiry(id){
 
 function openEnquiryForm() {
   $('#enqName').value = '';
-  if(courses.length > 0) {
-    $('#enqCourse').innerHTML = courses.map(c=>`<option>${c.name}</option>`).join('');
-  }
+  populateCourseOptions('#enqCourse');
   enqDlg.showModal();
 }
 

@@ -1,6 +1,6 @@
 # Staging video objects before cleanup — 2026-11-30
 
-Bucket: `crm-staging-355437694136-videos`. No objects were deleted.
+Bucket: `crm-staging-<AWS_ACCOUNT_ID>-videos`. No objects were deleted.
 
 | Object key | Size | Last modified (AWS S3 output, local display time) | Assessment |
 |---|---:|---|---|

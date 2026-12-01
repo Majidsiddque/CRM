@@ -587,7 +587,7 @@
       resultDiv.textContent = 'Checking deployment status...';
 
       try {
-        const stagingUrl = 'http://crm-staging-alb-2117377061.ap-southeast-2.elb.amazonaws.com/health';
+        const stagingUrl = 'http://<STAGING_ALB_HOSTNAME>/health';
         const response = await fetch(stagingUrl);
         const data = await response.json();
 
