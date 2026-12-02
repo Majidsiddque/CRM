@@ -46,11 +46,19 @@ describe('local dev one-command bootstrap (scripts/dev-bootstrap.mjs)', () => {
 
       const run1 = await prepareLocalDevEnv({ envPath, examplePath, nodeEnv: 'development' });
       expect(run1.createdEnv).toBe(true);
-      expect(run1.updatedKeys).toEqual(['AUTH_DATABASE_URL', 'AUTH_JWT_SECRET', 'OPS_TOKEN']);
+      expect(run1.updatedKeys).toEqual([
+        'AUTH_DATABASE_URL',
+        'AUTH_JWT_SECRET',
+        'AUTH_LOCKOUT_HMAC_KEY',
+        'AUTH_LOCKOUT_HMAC_KEY_VERSION',
+        'OPS_TOKEN',
+      ]);
 
       const env1 = parseEnvFile(await readFile(envPath, 'utf8'));
       const authUrl1 = env1.get('AUTH_DATABASE_URL') ?? '';
       const jwt1 = env1.get('AUTH_JWT_SECRET') ?? '';
+      const lockoutKey1 = env1.get('AUTH_LOCKOUT_HMAC_KEY') ?? '';
+      const lockoutVersion1 = env1.get('AUTH_LOCKOUT_HMAC_KEY_VERSION') ?? '';
       const ops1 = env1.get('OPS_TOKEN') ?? '';
 
       expect(isLocalDevDbUrl(authUrl1)).toBe(true);
@@ -58,6 +66,9 @@ describe('local dev one-command bootstrap (scripts/dev-bootstrap.mjs)', () => {
       expect(new URL(authUrl1).password).not.toBe('change_me');
       expect(new URL(authUrl1).password.length).toBeGreaterThanOrEqual(32);
       expect(Buffer.byteLength(jwt1, 'utf8')).toBeGreaterThanOrEqual(32);
+      expect(Buffer.byteLength(lockoutKey1, 'utf8')).toBeGreaterThanOrEqual(64);
+      expect(lockoutKey1).not.toBe(jwt1);
+      expect(lockoutVersion1).toBe('1');
       expect(ops1.length).toBeGreaterThanOrEqual(32);
 
       // Repeated run must be idempotent and never rotate existing secrets
@@ -67,6 +78,8 @@ describe('local dev one-command bootstrap (scripts/dev-bootstrap.mjs)', () => {
       const env2 = parseEnvFile(await readFile(envPath, 'utf8'));
       expect(env2.get('AUTH_DATABASE_URL')).toBe(authUrl1);
       expect(env2.get('AUTH_JWT_SECRET')).toBe(jwt1);
+      expect(env2.get('AUTH_LOCKOUT_HMAC_KEY')).toBe(lockoutKey1);
+      expect(env2.get('AUTH_LOCKOUT_HMAC_KEY_VERSION')).toBe('1');
       expect(env2.get('OPS_TOKEN')).toBe(ops1);
     } finally {
       await rm(dir, { recursive: true, force: true });

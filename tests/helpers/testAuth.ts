@@ -9,6 +9,20 @@ import { getTestDatabaseUrl } from './testDatabase.js';
 export const TEST_JWT_SECRET =
   'test-only-auth-jwt-secret-key-at-least-32-bytes-long-0001';
 
+export const TEST_LOCKOUT_HMAC_KEY =
+  'test-only-auth-lockout-hmac-key-at-least-32-bytes-long-0001';
+
+export const TEST_LOCKOUT_HMAC_KEY_VERSION = '1';
+
+export function ensureTestLockoutEnv(): void {
+  if (!process.env.AUTH_LOCKOUT_HMAC_KEY) {
+    process.env.AUTH_LOCKOUT_HMAC_KEY = TEST_LOCKOUT_HMAC_KEY;
+  }
+  if (!process.env.AUTH_LOCKOUT_HMAC_KEY_VERSION) {
+    process.env.AUTH_LOCKOUT_HMAC_KEY_VERSION = TEST_LOCKOUT_HMAC_KEY_VERSION;
+  }
+}
+
 export function ensureTestJwtEnv(): void {
   if (!process.env.AUTH_JWT_SECRET) {
     process.env.AUTH_JWT_SECRET = TEST_JWT_SECRET;
@@ -19,6 +33,7 @@ export function ensureTestJwtEnv(): void {
   if (!process.env.AUTH_JWT_AUDIENCE) {
     process.env.AUTH_JWT_AUDIENCE = 'crm-client';
   }
+  ensureTestLockoutEnv();
 }
 
 export function getTestAuthDatabaseUrl(): string {

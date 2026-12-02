@@ -38,6 +38,8 @@ jobs:
       AUTH_JWT_SECRET: ci-only-test-jwt-secret-at-least-32-bytes-long-0001
       AUTH_JWT_ISSUER: crm-api
       AUTH_JWT_AUDIENCE: crm-client
+      AUTH_LOCKOUT_HMAC_KEY: ci-only-test-lockout-hmac-key-at-least-32-bytes-long-0001
+      AUTH_LOCKOUT_HMAC_KEY_VERSION: "1"
 
     steps:
       - name: Checkout code
