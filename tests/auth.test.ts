@@ -836,6 +836,8 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'public.auth_sessions',
     'public.auth_refresh_tokens',
     'public.auth_login_challenges',
+    'public.auth_login_lockouts',
+    'public.auth_login_slots',
   ];
 
   const businessTables = [
@@ -857,7 +859,15 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'auth_create_institute_user',
     'auth_create_login_challenge',
     'auth_consume_login_challenge',
+    'auth_acquire_login_slot',
+    'auth_renew_login_slot',
+    'auth_record_login_failure',
+    'auth_clear_login_lockout',
+    'auth_release_login_slot',
+    'auth_prune_stale_login_lockouts',
   ];
+
+  const internalAuthFunctions = new Set(['auth_lock_scope_keys']);
 
   it('denies app_user direct access to auth tables AND revokes EXECUTE on ALL auth_* functions', async () => {
     for (const table of authTables) {
@@ -912,6 +922,40 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
   it('isolates auth_app_user from auth tables, business tables, auth_executor, and app_user', async () => {
     for (const table of authTables) {
       await expect(authPool.query(`SELECT * FROM ${table} LIMIT 1`)).rejects.toThrow(/permission denied/i);
+    }
+
+    // Verify full DML (SELECT, INSERT, UPDATE, DELETE) denial on lockout tables for both app_user and auth_app_user
+    const dummyHex = 'a'.repeat(64);
+    for (const restrictedPool of [pool, authPool]) {
+      await expect(
+        restrictedPool.query(
+          `INSERT INTO public.auth_login_lockouts (scope_type, key_version, scope_key) VALUES ('ip_email', 1, $1)`,
+          [dummyHex],
+        ),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        restrictedPool.query(`UPDATE public.auth_login_lockouts SET failed_attempts = 0 WHERE scope_key = $1`, [
+          dummyHex,
+        ]),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        restrictedPool.query(`DELETE FROM public.auth_login_lockouts WHERE scope_key = $1`, [dummyHex]),
+      ).rejects.toThrow(/permission denied/i);
+
+      await expect(
+        restrictedPool.query(
+          `INSERT INTO public.auth_login_slots (key_version, ip_email_key, expires_at) VALUES (1, $1, now() + INTERVAL '5 seconds')`,
+          [dummyHex],
+        ),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        restrictedPool.query(`UPDATE public.auth_login_slots SET expires_at = now() WHERE ip_email_key = $1`, [
+          dummyHex,
+        ]),
+      ).rejects.toThrow(/permission denied/i);
+      await expect(
+        restrictedPool.query(`DELETE FROM public.auth_login_slots WHERE ip_email_key = $1`, [dummyHex]),
+      ).rejects.toThrow(/permission denied/i);
     }
 
     for (const table of businessTables) {
@@ -999,13 +1043,15 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
       ORDER BY p.proname
     `);
 
-    expect(fnRes.rows.map((r) => r.proname).sort()).toEqual([...approvedFunctions].sort());
+    expect(fnRes.rows.map((r) => r.proname).sort()).toEqual(
+      [...approvedFunctions, ...internalAuthFunctions].sort(),
+    );
     for (const row of fnRes.rows) {
       expect(row.owner_name).toBe('auth_executor');
       expect(row.prosecdef).toBe(true);
       expect(row.proconfig).toContain('search_path=pg_catalog, pg_temp');
       expect(row.app_user_exec).toBe(false);
-      expect(row.auth_app_user_exec).toBe(true);
+      expect(row.auth_app_user_exec).toBe(!internalAuthFunctions.has(row.proname));
       expect(row.public_exec).toBe(false);
     }
 

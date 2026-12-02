@@ -143,6 +143,16 @@ export async function prepareLocalDevEnv(options = {}) {
     updates.AUTH_JWT_SECRET = generateSecret(48);
   }
 
+  const currentLockoutKey = current.get('AUTH_LOCKOUT_HMAC_KEY') ?? '';
+  if (isPlaceholderValue(currentLockoutKey) || Buffer.byteLength(currentLockoutKey, 'utf8') < 32) {
+    updates.AUTH_LOCKOUT_HMAC_KEY = generateSecret(48);
+  }
+
+  const currentLockoutVersion = (current.get('AUTH_LOCKOUT_HMAC_KEY_VERSION') ?? '').trim();
+  if (!/^[1-9]\d*$/.test(currentLockoutVersion)) {
+    updates.AUTH_LOCKOUT_HMAC_KEY_VERSION = '1';
+  }
+
   const currentOps = current.get('OPS_TOKEN') ?? '';
   if (isPlaceholderValue(currentOps)) {
     updates.OPS_TOKEN = generateSecret(32);
