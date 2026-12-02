@@ -403,9 +403,32 @@ DECLARE
   v_email_count INTEGER;
   v_email_first TIMESTAMPTZ;
 BEGIN
+  IF p_key_version IS NULL OR p_key_version < 1 THEN
+    RAISE EXCEPTION 'Invalid lockout key version';
+  END IF;
+  IF p_ip_email_key IS NULL OR p_ip_email_key !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'Invalid ip_email lockout key format';
+  END IF;
+  IF p_email_key IS NULL OR p_email_key !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'Invalid email lockout key format';
+  END IF;
   IF (p_secondary_key_version IS NULL) <> (p_secondary_ip_email_key IS NULL)
      OR (p_secondary_key_version IS NULL) <> (p_secondary_email_key IS NULL) THEN
     RAISE EXCEPTION 'Secondary lockout key version, ip_email key, and email key must all be provided or all NULL';
+  END IF;
+  IF p_secondary_key_version IS NOT NULL THEN
+    IF p_secondary_key_version < 1 THEN
+      RAISE EXCEPTION 'Invalid secondary lockout key version';
+    END IF;
+    IF p_secondary_key_version = p_key_version THEN
+      RAISE EXCEPTION 'Secondary lockout key version must differ from primary key version';
+    END IF;
+    IF p_secondary_ip_email_key !~ '^[0-9a-f]{64}$' THEN
+      RAISE EXCEPTION 'Invalid secondary ip_email lockout key format';
+    END IF;
+    IF p_secondary_email_key !~ '^[0-9a-f]{64}$' THEN
+      RAISE EXCEPTION 'Invalid secondary email lockout key format';
+    END IF;
   END IF;
 
   -- Strict lock hierarchy: ip_email locks first (sorted), then email locks (sorted)
@@ -577,6 +600,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
   v_now TIMESTAMPTZ := now();
+  v_cutoff TIMESTAMPTZ := v_now - GREATEST(COALESCE(p_older_than, INTERVAL '24 hours'), INTERVAL '2 hours');
   v_batch INTEGER := GREATEST(1, LEAST(COALESCE(p_batch_size, 1000), 10000));
   v_lockouts_deleted INTEGER := 0;
   v_slots_deleted INTEGER := 0;
@@ -590,14 +614,17 @@ BEGIN
   WITH doomed_lockouts AS (
     SELECT ctid
       FROM public.auth_login_lockouts
-     WHERE last_failed_at < v_now - GREATEST(COALESCE(p_older_than, INTERVAL '24 hours'), INTERVAL '2 hours')
+     WHERE last_failed_at < v_cutoff
        AND (locked_until IS NULL OR locked_until < v_now)
      ORDER BY last_failed_at ASC
      LIMIT v_batch
+     FOR UPDATE SKIP LOCKED
   )
   DELETE FROM public.auth_login_lockouts t
    USING doomed_lockouts d
-   WHERE t.ctid = d.ctid;
+   WHERE t.ctid = d.ctid
+     AND t.last_failed_at < v_cutoff
+     AND (t.locked_until IS NULL OR t.locked_until < v_now);
   GET DIAGNOSTICS v_lockouts_deleted = ROW_COUNT;
 
   WITH doomed_slots AS (
@@ -606,10 +633,12 @@ BEGIN
      WHERE expires_at <= v_now
      ORDER BY expires_at ASC
      LIMIT v_batch
+     FOR UPDATE SKIP LOCKED
   )
   DELETE FROM public.auth_login_slots s
    USING doomed_slots d
-   WHERE s.slot_id = d.slot_id;
+   WHERE s.slot_id = d.slot_id
+     AND s.expires_at <= v_now;
   GET DIAGNOSTICS v_slots_deleted = ROW_COUNT;
 
   RETURN QUERY SELECT v_lockouts_deleted, v_slots_deleted, false;
