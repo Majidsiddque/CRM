@@ -5,6 +5,7 @@ import {
   REFRESH_TOKEN_TTL_SECONDS,
   type UserRole,
 } from './config.js';
+import type { ComputedLockoutKeys } from './lockoutConfig.js';
 
 export interface LoginUserMembership {
   membershipId: string;
@@ -411,5 +412,211 @@ export async function consumeLoginChallenge(
       role: row.role,
       sessionId: row.session_id,
     },
+  };
+}
+
+export const DEFAULT_LOCKOUT_MAX_IN_FLIGHT = 2;
+export const DEFAULT_LOCKOUT_LEASE_SECONDS = 10;
+export const DEFAULT_LOCKOUT_PRUNE_OLDER_THAN_SECONDS = 24 * 60 * 60;
+export const DEFAULT_LOCKOUT_PRUNE_BATCH_SIZE = 1000;
+
+export interface LoginSlotAcquisitionResult {
+  allowed: boolean;
+  retryAfterSeconds: number;
+  slotId: string | null;
+  distributedRisk: boolean;
+}
+
+export interface LoginFailureRecordResult {
+  isLocked: boolean;
+  retryAfterSeconds: number;
+  distributedRisk: boolean;
+}
+
+export interface LoginLockoutPruneResult {
+  deletedLockouts: number;
+  deletedSlots: number;
+  skipped: boolean;
+}
+
+/**
+ * Atomically checks progressive login lockout state across primary + optional
+ * secondary HMAC key versions and acquires a renewable in-flight slot lease.
+ */
+export async function acquireLoginSlot(
+  authPool: pg.Pool,
+  params: {
+    keys: ComputedLockoutKeys;
+    maxInFlight?: number;
+    leaseSeconds?: number;
+  },
+): Promise<LoginSlotAcquisitionResult> {
+  const { keys } = params;
+  const maxInFlight = params.maxInFlight ?? DEFAULT_LOCKOUT_MAX_IN_FLIGHT;
+  const leaseSeconds = params.leaseSeconds ?? DEFAULT_LOCKOUT_LEASE_SECONDS;
+
+  const res = await authPool.query<{
+    allowed: boolean;
+    retry_after_seconds: number;
+    slot_id: string | null;
+    distributed_risk: boolean;
+  }>(
+    'SELECT allowed, retry_after_seconds, slot_id, distributed_risk FROM public.auth_acquire_login_slot($1::smallint, $2, $3, $4::smallint, $5, $6, $7::integer, $8::integer)',
+    [
+      keys.keyVersion,
+      keys.ipEmailKey,
+      keys.emailKey,
+      keys.secondaryKeyVersion,
+      keys.secondaryIpEmailKey,
+      keys.secondaryEmailKey,
+      maxInFlight,
+      leaseSeconds,
+    ],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    throw new Error('Failed to acquire login slot');
+  }
+
+  return {
+    allowed: Boolean(row.allowed),
+    retryAfterSeconds: Number(row.retry_after_seconds ?? 0),
+    slotId: row.slot_id ?? null,
+    distributedRisk: Boolean(row.distributed_risk),
+  };
+}
+
+/**
+ * Renews an active login slot lease (clamped by DB to <= 15s per heartbeat and
+ * <= 60s total lifetime). Returns false if the slot is null, expired, or released.
+ */
+export async function renewLoginSlot(
+  authPool: pg.Pool,
+  slotId: string | null | undefined,
+  leaseSeconds: number = DEFAULT_LOCKOUT_LEASE_SECONDS,
+): Promise<boolean> {
+  if (!slotId) return false;
+
+  const res = await authPool.query<{ renewed: boolean }>(
+    'SELECT public.auth_renew_login_slot($1::uuid, $2::integer) AS renewed',
+    [slotId, leaseSeconds],
+  );
+  return res.rows[0]?.renewed === true;
+}
+
+/**
+ * Atomically records a failed login attempt (mirroring identical logical counts
+ * across primary + optional secondary HMAC key versions) and releases the slot.
+ */
+export async function recordLoginFailure(
+  authPool: pg.Pool,
+  params: {
+    slotId?: string | null;
+    keys: ComputedLockoutKeys;
+  },
+): Promise<LoginFailureRecordResult> {
+  const { keys } = params;
+  const res = await authPool.query<{
+    is_locked: boolean;
+    retry_after_seconds: number;
+    distributed_risk: boolean;
+  }>(
+    'SELECT is_locked, retry_after_seconds, distributed_risk FROM public.auth_record_login_failure($1::uuid, $2::smallint, $3, $4, $5::smallint, $6, $7)',
+    [
+      params.slotId ?? null,
+      keys.keyVersion,
+      keys.ipEmailKey,
+      keys.emailKey,
+      keys.secondaryKeyVersion,
+      keys.secondaryIpEmailKey,
+      keys.secondaryEmailKey,
+    ],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    throw new Error('Failed to record login failure');
+  }
+
+  return {
+    isLocked: Boolean(row.is_locked),
+    retryAfterSeconds: Number(row.retry_after_seconds ?? 0),
+    distributedRisk: Boolean(row.distributed_risk),
+  };
+}
+
+/**
+ * Clears ONLY the `ip_email` progressive lockout row(s) across primary and
+ * optional secondary HMAC key versions (preserving global `email` risk state)
+ * and releases the request's slot.
+ */
+export async function clearLoginLockout(
+  authPool: pg.Pool,
+  params: {
+    slotId?: string | null;
+    keys: Pick<
+      ComputedLockoutKeys,
+      'keyVersion' | 'ipEmailKey' | 'secondaryKeyVersion' | 'secondaryIpEmailKey'
+    >;
+  },
+): Promise<void> {
+  const { keys } = params;
+  await authPool.query(
+    'SELECT public.auth_clear_login_lockout($1::uuid, $2::smallint, $3, $4::smallint, $5)',
+    [
+      params.slotId ?? null,
+      keys.keyVersion,
+      keys.ipEmailKey,
+      keys.secondaryKeyVersion,
+      keys.secondaryIpEmailKey,
+    ],
+  );
+}
+
+/**
+ * Idempotently releases a specific in-flight login slot (safe no-op if null or
+ * already released by failure recording or lockout clearing).
+ */
+export async function releaseLoginSlot(
+  authPool: pg.Pool,
+  slotId: string | null | undefined,
+): Promise<void> {
+  if (!slotId) return;
+  await authPool.query('SELECT public.auth_release_login_slot($1::uuid)', [slotId]);
+}
+
+/**
+ * Runs bounded stale-row cleanup for expired lockouts and expired slots under
+ * singleton advisory lock 804213 (`skipped = true` when another instance holds it).
+ */
+export async function pruneStaleLoginLockouts(
+  authPool: pg.Pool,
+  options?: {
+    olderThanSeconds?: number;
+    batchSize?: number;
+  },
+): Promise<LoginLockoutPruneResult> {
+  const olderThanSeconds = options?.olderThanSeconds ?? DEFAULT_LOCKOUT_PRUNE_OLDER_THAN_SECONDS;
+  const batchSize = options?.batchSize ?? DEFAULT_LOCKOUT_PRUNE_BATCH_SIZE;
+
+  const res = await authPool.query<{
+    deleted_lockouts: number;
+    deleted_slots: number;
+    skipped: boolean;
+  }>(
+    'SELECT deleted_lockouts, deleted_slots, skipped FROM public.auth_prune_stale_login_lockouts(make_interval(secs => $1::double precision), $2::integer)',
+    [olderThanSeconds, batchSize],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    throw new Error('Failed to prune stale login lockouts');
+  }
+
+  return {
+    deletedLockouts: Number(row.deleted_lockouts ?? 0),
+    deletedSlots: Number(row.deleted_slots ?? 0),
+    skipped: Boolean(row.skipped),
   };
 }
