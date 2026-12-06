@@ -170,9 +170,9 @@ jobs:
           DB_SECRET_EXISTS=$?
           
           if [ $CLUSTER_EXISTS -ne 0 ] || [ $DB_SECRET_EXISTS -ne 0 ]; then
-            echo "::warning::Infrastructure not found. Skipping deployment. Please apply Terraform first: cd infra/staging && terraform apply"
+            echo "::error::Infrastructure not found. Cannot deploy. Please apply Terraform first: cd infra/staging && terraform apply"
             echo "skip_deployment=true" >> $GITHUB_OUTPUT
-            exit 0
+            exit 1
           fi
           
           echo "skip_deployment=false" >> $GITHUB_OUTPUT
