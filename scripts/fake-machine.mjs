@@ -23,7 +23,11 @@ const offsetMs = flag('clock-offset-minutes', 0) * 60_000;
 const live = flag('live', 0);
 const backlog = flag('backlog', 0);
 const twice = args.includes('--twice');
+const noToken = args.includes('--no-token');
+const deviceToken = noToken ? '' : (process.env.ATTENDANCE_DEVICE_TOKEN ?? '');
 const tz = process.env.DEVICE_TIMEZONE ?? 'Asia/Kolkata';
+const authHeaders = deviceToken ? { 'x-device-token': deviceToken } : {};
+const safeHeaders = deviceToken ? { 'x-device-token': '[REDACTED]' } : {};
 
 // The machine prints its own wall-clock time, in its own timezone.
 const fmt = new Intl.DateTimeFormat('sv-SE', {
@@ -38,9 +42,10 @@ const line = (pin, ms) => [pin, stamp(ms), 0, 1, 0, 0, 0].join('\t');
 
 let failed = false;
 async function upload(body) {
+  console.log(`request: POST ${base}/iclock/cdata?SN=${sn}&table=ATTLOG&Stamp=9999 headers=${JSON.stringify({ 'Content-Type': 'text/plain', ...safeHeaders })}`);
   const res = await fetch(`${base}/iclock/cdata?SN=${sn}&table=ATTLOG&Stamp=9999`, {
     method: 'POST',
-    headers: { 'Content-Type': 'text/plain' },
+    headers: { 'Content-Type': 'text/plain', ...authHeaders },
     body,
   });
   const text = await res.text();
@@ -48,8 +53,10 @@ async function upload(body) {
   return res.status === 200;
 }
 
-const hs = await fetch(`${base}/iclock/cdata?SN=${sn}&options=all&pushver=2.4.1`);
-console.log(`handshake: HTTP ${hs.status}`);
+console.log(`request: GET ${base}/iclock/cdata?SN=${sn}&options=all&pushver=2.4.1 headers=${JSON.stringify(safeHeaders)}`);
+const hs = await fetch(`${base}/iclock/cdata?SN=${sn}&options=all&pushver=2.4.1`, { headers: authHeaders });
+const hsText = await hs.text();
+console.log(`handshake: HTTP ${hs.status} body=${JSON.stringify(hsText)}`);
 if (hs.status !== 200) failed = true;
 console.log(`machine clock offset: ${offsetMs / 60_000} min, timezone: ${tz}`);
 
@@ -81,7 +88,8 @@ if (live > 0) {
   } else failed ||= !firstAccepted;
 }
 
-const poll = await fetch(`${base}/iclock/getrequest?SN=${sn}`);
+console.log(`request: GET ${base}/iclock/getrequest?SN=${sn} headers=${JSON.stringify(safeHeaders)}`);
+const poll = await fetch(`${base}/iclock/getrequest?SN=${sn}`, { headers: authHeaders });
 const pollText = await poll.text();
 console.log(`getrequest: HTTP ${poll.status} body=${JSON.stringify(pollText)}`);
 if (poll.status !== 200) failed = true;
