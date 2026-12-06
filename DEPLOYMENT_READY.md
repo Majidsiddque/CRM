@@ -1,7 +1,22 @@
-# Deployment readiness — 1 December 2026
+# Deployment readiness — 6 December 2026
 
-**Status: NOT VERIFIED.** Today’s local run could not access the Docker Engine, and no npm checks or deployed-version staging checks ran. The exact Docker output and the commands not run are recorded in `docs/evidence/local-verification-2026-12-01.md`.
+**Status: NOT VERIFIED FOR DEPLOYMENT.**
 
-The previous readiness draft contained test totals and a production-ready conclusion that are not supported by today’s evidence. Those claims have been removed. Do not use this file as deployment approval.
+## Verified locally on 6 December
 
-Before treating a deployment as ready, obtain a successful local or CI build, verify the `build` and `deploy-staging` jobs for the pushed commit, confirm `/health` and `/ready`, and rerun the required staging scenarios. See `docs/evidence/ci-isolation-2026-12-01.md` for the workflow structure and the CI/branch-protection status available today.
+- `npm run lint`: passed.
+- `npm run typecheck`: passed.
+- `npm run build`: passed.
+- `npm run test:all` and `npm run test:isolation`: blocked before tests because `TEST_DATABASE_URL` was not set. Docker Engine access was denied and neither documented local database port was listening.
+- The requested tenant-guard test setup and typed route scanner are already present.
+
+## Verified on staging on 1 December only
+
+Prior dated evidence records HTTP 200 from `/health` and `/ready`, a synthetic webhook duplicate response, and a failing-job retry/replay run. The task definition check reported no attendance device token, so attendance scenarios were blocked. These observations have not been repeated against the current deployment.
+
+## Still required
+
+Obtain a successful database-backed test run in the disposable `crm_test` environment; check current CI and staging deploy status; verify the current health/readiness endpoints and attendance token configuration; then complete the outstanding staging scenarios. Video object deletion requires approval of the exact keys first. The failing physical-machine test, real Razorpay TEST checkout over HTTPS, and registrations remain undone.
+
+No deployment is approved by this document. Local lint, typecheck, and build results alone do not verify staging readiness. Full command evidence: `docs/evidence/local-verification-2026-12-06.md`.
+
