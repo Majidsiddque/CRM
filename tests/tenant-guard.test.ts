@@ -84,8 +84,15 @@ let server: Server;
 let base = '';
 let userA: TestAuthUser;
 
+const previousDeviceToken = process.env.ATTENDANCE_DEVICE_TOKEN;
+
 beforeAll(async () => {
   ensureTestJwtEnv();
+  // The attendance-machine routes are protected by the device token. Without a
+  // token configured they are open outside production, which would make the
+  // "rejects a call with no login" scan below meaningless for them. Set one so
+  // the scan proves that a call without the device token is refused.
+  process.env.ATTENDANCE_DEVICE_TOKEN = 'tenant-guard-test-device-token';
   app = createApp(pool, { authPool });
   server = app.listen(0, '127.0.0.1');
   await new Promise<void>((r) => server.once('listening', r));
@@ -94,6 +101,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  if (previousDeviceToken === undefined) delete process.env.ATTENDANCE_DEVICE_TOKEN;
+  else process.env.ATTENDANCE_DEVICE_TOKEN = previousDeviceToken;
   await new Promise((r) => server.close(r));
   await Promise.all([pool.end(), authPool.end(), adminPool.end()]);
 });
@@ -176,20 +185,29 @@ describe('A. tables', () => {
 // ---------------------------------------------------------------- B. routes
 interface RouteInfo { method: string; path: string }
 
+// Minimal shape of Express's internal router stack (only what the scan reads).
+interface RouterLayer {
+  route?: { path: string | string[]; methods: Record<string, boolean> };
+  handle?: { stack?: RouterLayer[] };
+}
+
 function listRoutes(): RouteInfo[] {
   const out: RouteInfo[] = [];
-  const walk = (stack: any[]) => {
+  const walk = (stack: RouterLayer[]) => {
     for (const layer of stack) {
       if (layer.route) {
+        // A route can be registered under several paths (e.g. the machine receiver);
+        // each path is its own route and must be checked on its own.
+        const paths = Array.isArray(layer.route.path) ? layer.route.path : [layer.route.path];
         for (const m of Object.keys(layer.route.methods)) {
-          out.push({ method: m.toUpperCase(), path: String(layer.route.path) });
+          for (const path of paths) out.push({ method: m.toUpperCase(), path: String(path) });
         }
       } else if (layer.handle?.stack) {
         walk(layer.handle.stack); // routers mounted at the root (machine, video, auth, ...)
       }
     }
   };
-  walk((app as any).router.stack);
+  walk((app as unknown as { router: { stack: RouterLayer[] } }).router.stack);
   const seen = new Set<string>();
   return out.filter((r) => {
     const k = `${r.method} ${r.path}`;
