@@ -865,6 +865,7 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'public.auth_login_challenges',
     'public.auth_login_lockouts',
     'public.auth_login_slots',
+    'public.auth_invitations',
   ];
 
   const businessTables = [
@@ -892,6 +893,7 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'auth_clear_login_lockout',
     'auth_release_login_slot',
     'auth_prune_stale_login_lockouts',
+    'auth_create_invitation',
   ];
 
   const internalAuthFunctions = new Set(['auth_lock_scope_keys']);
