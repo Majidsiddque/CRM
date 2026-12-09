@@ -689,3 +689,129 @@ export async function createInvitation(
     rawToken,
   };
 }
+
+export interface ValidatedInvitation {
+  invitationId: string;
+  instituteId: string;
+  email: string;
+  role: UserRole;
+  expiresAt: Date;
+  userExists: boolean;
+}
+
+export interface AcceptedInvitation {
+  userId: string;
+  membershipId: string;
+  instituteId: string;
+  email: string;
+  fullName: string;
+  role: UserRole;
+}
+
+/**
+ * Validates an invitation token without consuming it.
+ * Hashes the raw token with SHA-256 and delegates lookup to `public.auth_validate_invitation`.
+ */
+export async function validateInvitationToken(
+  authPool: pg.Pool,
+  rawToken: string,
+): Promise<ValidatedInvitation | null> {
+  const tokenHash = hashRefreshToken(rawToken);
+  const res = await authPool.query<{
+    invitation_id: string;
+    institute_id: string;
+    email: string;
+    role: UserRole;
+    expires_at: Date;
+    user_exists: boolean;
+  }>(
+    'SELECT invitation_id, institute_id, email, role, expires_at, user_exists FROM public.auth_validate_invitation($1)',
+    [tokenHash],
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    invitationId: row.invitation_id,
+    instituteId: row.institute_id,
+    email: row.email,
+    role: row.role,
+    expiresAt: row.expires_at,
+    userExists: Boolean(row.user_exists),
+  };
+}
+
+/**
+ * Atomically creates a new user + institute membership and consumes the invitation.
+ * Rejects existing emails (SQLSTATE 23505) without overwriting their password.
+ */
+export async function acceptInvitationNewUser(
+  authPool: pg.Pool,
+  params: {
+    rawToken: string;
+    fullName?: string | undefined;
+    passwordHash: string;
+  },
+): Promise<AcceptedInvitation> {
+  const tokenHash = hashRefreshToken(params.rawToken);
+  const res = await authPool.query<{
+    user_id: string;
+    membership_id: string;
+    institute_id: string;
+    email: string;
+    full_name: string;
+    role: UserRole;
+  }>(
+    'SELECT user_id, membership_id, institute_id, email, full_name, role FROM public.auth_accept_invitation_new_user($1, $2, $3)',
+    [tokenHash, params.fullName ?? '', params.passwordHash],
+  );
+  const row = res.rows[0];
+  if (!row) {
+    throw new Error('Failed to accept invitation');
+  }
+  return {
+    userId: row.user_id,
+    membershipId: row.membership_id,
+    instituteId: row.institute_id,
+    email: row.email,
+    fullName: row.full_name,
+    role: row.role,
+  };
+}
+
+/**
+ * Atomically attaches an authenticated existing user to the invited institute
+ * and consumes the invitation, preserving their password and existing memberships.
+ */
+export async function acceptInvitationExistingUser(
+  authPool: pg.Pool,
+  params: {
+    actorSessionId: string;
+    actorUserId: string;
+    rawToken: string;
+  },
+): Promise<AcceptedInvitation> {
+  const tokenHash = hashRefreshToken(params.rawToken);
+  const res = await authPool.query<{
+    user_id: string;
+    membership_id: string;
+    institute_id: string;
+    email: string;
+    full_name: string;
+    role: UserRole;
+  }>(
+    'SELECT user_id, membership_id, institute_id, email, full_name, role FROM public.auth_accept_invitation_existing_user($1::uuid, $2::uuid, $3)',
+    [params.actorSessionId, params.actorUserId, tokenHash],
+  );
+  const row = res.rows[0];
+  if (!row) {
+    throw new Error('Failed to accept invitation');
+  }
+  return {
+    userId: row.user_id,
+    membershipId: row.membership_id,
+    instituteId: row.institute_id,
+    email: row.email,
+    fullName: row.full_name,
+    role: row.role,
+  };
+}

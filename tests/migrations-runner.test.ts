@@ -15,7 +15,7 @@ import {
 } from '../scripts/run-migrations.mjs';
 
 describe('database migration runner (ordering, locking, and safety)', () => {
-  it('lists numbered migrations 001 through 010 in order and excludes _template.sql', async () => {
+  it('lists numbered migrations 001 through 011 in order and excludes _template.sql', async () => {
     const files = await listMigrationFiles();
     expect(files).toEqual([
       '001_tenant_table_helper.sql',
@@ -28,6 +28,7 @@ describe('database migration runner (ordering, locking, and safety)', () => {
       '008_auth_login_challenge_hardening.sql',
       '009_auth_progressive_login_lockout.sql',
       '010_auth_invitations.sql',
+      '011_auth_invitation_acceptance.sql',
     ]);
     expect(files).not.toContain('_template.sql');
   });
@@ -56,6 +57,7 @@ describe('database migration runner (ordering, locking, and safety)', () => {
               { version: '008_auth_login_challenge_hardening.sql' },
               { version: '009_auth_progressive_login_lockout.sql' },
               { version: '010_auth_invitations.sql' },
+              { version: '011_auth_invitation_acceptance.sql' },
             ],
           };
         }
@@ -72,7 +74,7 @@ describe('database migration runner (ordering, locking, and safety)', () => {
       createPool: () => pool,
     });
 
-    expect(result).toEqual({ total: 10, applied: [] });
+    expect(result).toEqual({ total: 11, applied: [] });
     expect(pool.connect).toHaveBeenCalledTimes(1);
     expect(queries[0]).toEqual({
       sql: 'SELECT pg_advisory_lock($1)',
