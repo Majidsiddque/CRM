@@ -1,13 +1,21 @@
+import { performance } from 'node:perf_hooks';
 import express from 'express';
 import type { Router } from 'express';
 import type pg from 'pg';
 import {
+  acquireLoginSlot,
+  clearLoginLockout,
   consumeLoginChallenge,
   createAuthSession,
   createInstituteUser,
   createLoginChallenge,
+  DEFAULT_LOCKOUT_LEASE_SECONDS,
+  DEFAULT_LOCKOUT_MAX_IN_FLIGHT,
   findUserForLogin,
   normalizeEmail,
+  recordLoginFailure,
+  releaseLoginSlot,
+  renewLoginSlot,
   revokeSessionById,
   revokeSessionByRefreshToken,
   rotateRefreshToken,
@@ -20,6 +28,11 @@ import {
   setRefreshCookie,
 } from './cookies.js';
 import { signAccessToken, verifyAccessToken } from './jwt.js';
+import {
+  computeLockoutKeys,
+  getLockoutHmacConfig,
+  type LockoutHmacConfig,
+} from './lockoutConfig.js';
 import {
   requireAuth,
   requireRole,
@@ -35,10 +48,27 @@ import { createRateLimiter, type RateLimiter } from './rateLimit.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_LOCKOUT_HEARTBEAT_MS = 4_000;
+
+export interface DistributedRiskSecurityEvent {
+  event: 'auth.login.distributed_risk';
+  emailKeyPrefix: string;
+  ipBucket: string;
+  keyVersion: number;
+  timestamp: string;
+}
 
 export interface AuthRoutesOptions {
   loginRateLimiter?: RateLimiter;
   challengeRateLimiter?: RateLimiter;
+  lockoutConfig?: LockoutHmacConfig;
+  lockoutHeartbeatMs?: number;
+  lockoutLeaseSeconds?: number;
+  lockoutMaxInFlight?: number;
+  onSecurityEvent?: (event: DistributedRiskSecurityEvent) => void;
+  renewLoginSlotFn?: typeof renewLoginSlot;
+  verifyPasswordFn?: typeof verifyPassword;
+  nowMs?: () => number;
 }
 
 export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Router {
@@ -59,6 +89,21 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
       windowMs: 15 * 60 * 1000,
       maxAttempts: 30,
     });
+  const resolveLockoutConfig = (): LockoutHmacConfig =>
+    options.lockoutConfig ?? getLockoutHmacConfig(process.env);
+  const lockoutHeartbeatMs = options.lockoutHeartbeatMs ?? DEFAULT_LOCKOUT_HEARTBEAT_MS;
+  const lockoutLeaseSeconds = options.lockoutLeaseSeconds ?? DEFAULT_LOCKOUT_LEASE_SECONDS;
+  const lockoutMaxInFlight = options.lockoutMaxInFlight ?? DEFAULT_LOCKOUT_MAX_IN_FLIGHT;
+  const onSecurityEvent =
+    options.onSecurityEvent ??
+    ((ev: DistributedRiskSecurityEvent) => {
+      console.warn(JSON.stringify(ev));
+    });
+  const renewSlotImpl = options.renewLoginSlotFn ?? renewLoginSlot;
+  const verifyPasswordImpl = options.verifyPasswordFn ?? verifyPassword;
+  const nowMsImpl = options.nowMs ?? (() => performance.now());
+  const clampedLeaseSeconds = Math.max(1, Math.min(Math.trunc(lockoutLeaseSeconds), 15));
+  const clampedLeaseMs = clampedLeaseSeconds * 1000;
 
   // POST /api/auth/login
   router.post('/api/auth/login', async (req, res) => {
@@ -98,19 +143,167 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
       return;
     }
 
+    let activeSlotId: string | null = null;
+    let leaseLost = false;
+    let leaseDeadlineMs = 0;
+    let heartbeatStopped = false;
+    let renewInFlight = false;
+    const renewalState: { inFlight: Promise<void> | null } = { inFlight: null };
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+
+    const stopHeartbeat = (): void => {
+      heartbeatStopped = true;
+      if (heartbeatTimer !== null) {
+        globalThis.clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+    };
+
+    const awaitInFlightRenewal = async (): Promise<void> => {
+      const pending = renewalState.inFlight;
+      if (pending !== null) {
+        await pending.catch(() => undefined);
+      }
+    };
+
+    const releaseActiveSlot = async (): Promise<void> => {
+      stopHeartbeat();
+      await awaitInFlightRenewal();
+      if (activeSlotId) {
+        const toRelease = activeSlotId;
+        activeSlotId = null;
+        await releaseLoginSlot(pool, toRelease).catch(() => undefined);
+      }
+    };
+
     try {
-      const user = await findUserForLogin(pool, normalizedEmail);
-      if (!user) {
-        await verifyDummyPassword(password);
-        res.status(401).json({ error: 'invalid email or password' });
+      const lockoutKeys = computeLockoutKeys(resolveLockoutConfig(), ip, normalizedEmail);
+      let riskLogged = false;
+      const emitDistributedRisk = (): void => {
+        if (riskLogged) return;
+        riskLogged = true;
+        onSecurityEvent({
+          event: 'auth.login.distributed_risk',
+          emailKeyPrefix: lockoutKeys.emailKey.slice(0, 8),
+          ipBucket: lockoutKeys.ipBucket,
+          keyVersion: lockoutKeys.keyVersion,
+          timestamp: new Date().toISOString(),
+        });
+      };
+
+      // L2 distributed admission check + renewable slot acquisition (before user lookup / Argon2id)
+      const acquireStartedMs = nowMsImpl();
+      const admission = await acquireLoginSlot(pool, {
+        keys: lockoutKeys,
+        maxInFlight: lockoutMaxInFlight,
+        leaseSeconds: lockoutLeaseSeconds,
+      });
+      if (admission.distributedRisk) {
+        emitDistributedRisk();
+      }
+      if (!admission.allowed) {
+        res.setHeader('Retry-After', String(Math.max(1, admission.retryAfterSeconds)));
+        res.status(429).json({ error: 'too many login attempts; please try again later' });
         return;
       }
 
-      const passwordOk = await verifyPassword(password, user.passwordHash);
-      if (!passwordOk || !user.userActive || user.memberships.length === 0) {
+      activeSlotId = admission.slotId;
+      // Conservative monotonic deadline anchored before slot acquisition completed.
+      leaseDeadlineMs = acquireStartedMs + clampedLeaseMs;
+
+      // 4-second unref'd heartbeat renewal while Argon2id and DB work execute
+      if (activeSlotId && lockoutHeartbeatMs > 0) {
+        heartbeatTimer = globalThis.setInterval(() => {
+          if (heartbeatStopped || renewInFlight || !activeSlotId) return;
+          const slotToRenew = activeSlotId;
+          const renewStartedMs = nowMsImpl();
+          renewInFlight = true;
+          const renewal = renewSlotImpl(pool, slotToRenew, lockoutLeaseSeconds)
+            .then((renewed) => {
+              if (renewed) {
+                leaseDeadlineMs = Math.max(leaseDeadlineMs, renewStartedMs + clampedLeaseMs);
+              } else {
+                leaseLost = true;
+                stopHeartbeat();
+              }
+            })
+            .catch(() => {
+              leaseLost = true;
+              stopHeartbeat();
+            })
+            .finally(() => {
+              renewInFlight = false;
+              if (renewalState.inFlight === renewal) {
+                renewalState.inFlight = null;
+              }
+            });
+          renewalState.inFlight = renewal;
+        }, lockoutHeartbeatMs);
+        heartbeatTimer.unref?.();
+      }
+
+      const handleLoginFailure = async (): Promise<void> => {
+        stopHeartbeat();
+        await awaitInFlightRenewal();
+        const failure = await recordLoginFailure(pool, {
+          slotId: activeSlotId,
+          keys: lockoutKeys,
+        });
+        activeSlotId = null;
+        if (failure.distributedRisk) {
+          emitDistributedRisk();
+        }
+        if (failure.isLocked) {
+          res.setHeader('Retry-After', String(Math.max(1, failure.retryAfterSeconds)));
+          res.status(429).json({ error: 'too many login attempts; please try again later' });
+          return;
+        }
         res.status(401).json({ error: 'invalid email or password' });
+      };
+
+      const user = await findUserForLogin(pool, normalizedEmail);
+      if (!user) {
+        await verifyDummyPassword(password);
+        await handleLoginFailure();
         return;
       }
+
+      const passwordOk = await verifyPasswordImpl(password, user.passwordHash);
+      if (!passwordOk || !user.userActive || user.memberships.length === 0) {
+        await handleLoginFailure();
+        return;
+      }
+
+      // Stop scheduling new heartbeats and wait for any in-flight renewal to settle
+      // before checking whether the distributed login lease is still valid.
+      stopHeartbeat();
+      await awaitInFlightRenewal();
+
+      // Fail closed if the heartbeat detected lease loss, the conservative monotonic
+      // deadline has elapsed, or PostgreSQL cannot confirm active slot ownership.
+      if (leaseLost || !activeSlotId || nowMsImpl() >= leaseDeadlineMs) {
+        await releaseActiveSlot();
+        res.status(503).json({ error: 'login temporarily unavailable; please try again' });
+        return;
+      }
+
+      const leaseConfirmed = await renewSlotImpl(pool, activeSlotId, lockoutLeaseSeconds).catch(
+        () => false,
+      );
+      if (!leaseConfirmed) {
+        leaseLost = true;
+        await releaseActiveSlot();
+        res.status(503).json({ error: 'login temporarily unavailable; please try again' });
+        return;
+      }
+
+      // Clear ONLY ip_email lockout rows immediately after credential + membership
+      // verification succeeds and BEFORE checking optional requestedInstituteId.
+      await clearLoginLockout(pool, {
+        slotId: activeSlotId,
+        keys: lockoutKeys,
+      });
+      activeSlotId = null;
 
       // Multi-institute accounts: after password verification, require explicit
       // selection from the authenticated user's own verified memberships.
@@ -167,7 +360,10 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
         },
       });
     } catch {
+      await releaseActiveSlot();
       res.status(500).json({ error: 'login failed' });
+    } finally {
+      await releaseActiveSlot();
     }
   });
 

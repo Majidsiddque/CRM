@@ -280,7 +280,7 @@ describe('Login, refresh rotation, replay detection, logout, and rate limiting',
     });
     expect(disabledLogin.status).toBe(401);
 
-    // Rate limiting kicks in after maxAttempts (5)
+    // L2 progressive lockout triggers 429 on the 5th failed attempt; L1 also blocks bursts after maxAttempts (5)
     const rlEmail = `ratelimit.${randomUUID().slice(0, 8)}@crm.local`;
     for (let i = 0; i < 5; i++) {
       const r = await fetch(`${base}/api/auth/login`, {
@@ -288,7 +288,7 @@ describe('Login, refresh rotation, replay detection, logout, and rate limiting',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ email: rlEmail, password: 'Wrong-Password-2026!' }),
       });
-      expect(r.status).toBe(401);
+      expect(r.status).toBe(i === 4 ? 429 : 401);
     }
     const throttled = await fetch(`${base}/api/auth/login`, {
       method: 'POST',
@@ -296,6 +296,33 @@ describe('Login, refresh rotation, replay detection, logout, and rate limiting',
       body: JSON.stringify({ email: rlEmail, password: 'Wrong-Password-2026!' }),
     });
     expect(throttled.status).toBe(429);
+  });
+
+  it('enforces L1 loginRateLimiter independently even when L2 progressive lockout never triggers', async () => {
+    rateLimiter.reset();
+    const user = await createAuthenticatedTestUser(authPool, A, 'STAFF');
+
+    // Valid logins clear L2 ip_email state on every call, so L2 can never lock this pair.
+    // The 6th attempt within the window MUST be blocked with 429 solely by L1 loginRateLimiter.
+    for (let i = 0; i < 5; i++) {
+      const ok = await fetch(`${base}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: user.email, password: user.password }),
+      });
+      expect(ok.status).toBe(200);
+    }
+
+    const l1Blocked = await fetch(`${base}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: user.email, password: user.password }),
+    });
+    expect(l1Blocked.status).toBe(429);
+    expect(Number(l1Blocked.headers.get('retry-after'))).toBeGreaterThanOrEqual(1);
+    expect(await l1Blocked.json()).toEqual({
+      error: 'too many login attempts; please try again later',
+    });
   });
 });
 
