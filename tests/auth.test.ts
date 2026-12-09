@@ -866,6 +866,7 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'public.auth_login_lockouts',
     'public.auth_login_slots',
     'public.auth_invitations',
+    'public.auth_password_resets',
   ];
 
   const businessTables = [
@@ -897,11 +898,15 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'auth_validate_invitation',
     'auth_accept_invitation_new_user',
     'auth_accept_invitation_existing_user',
+    'auth_create_password_reset',
+    'auth_validate_password_reset',
+    'auth_revoke_password_reset',
   ];
 
   const internalAuthFunctions = new Set([
     'auth_lock_scope_keys',
     'auth_resolve_invitation_institute',
+    'auth_resolve_password_reset_user',
   ]);
 
   it('denies app_user direct access to auth tables AND revokes EXECUTE on ALL auth_* functions', async () => {
@@ -1085,7 +1090,9 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
       const expectedOwner =
         row.proname === 'auth_resolve_invitation_institute'
           ? 'auth_invitation_lookup'
-          : 'auth_executor';
+          : row.proname === 'auth_resolve_password_reset_user'
+            ? 'auth_password_reset_lookup'
+            : 'auth_executor';
       expect(row.owner_name).toBe(expectedOwner);
       expect(row.prosecdef).toBe(true);
       expect(row.proconfig).toContain('search_path=pg_catalog, pg_temp');
