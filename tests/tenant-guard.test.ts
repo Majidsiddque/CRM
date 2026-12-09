@@ -74,6 +74,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'POST /api/auth/invitations/validate': 'public invitation token validation (SHA-256 hash lookup + rate limit)',
   'POST /api/auth/invitations/accept': 'public new-user invitation acceptance (single-use 256-bit token + rate limit)',
   'POST /api/auth/password-reset/request': 'public password-reset request (anti-enumeration + IP/email rate limit)',
+  'POST /api/auth/password-reset/confirm': 'public password-reset confirmation (256-bit single-use token + rate limit)',
   'POST /api/attack': 'test-only route, exists only when NODE_ENV=test',
 };
 /** Webhooks have their own signature check: an unsigned call must never succeed. */

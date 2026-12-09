@@ -901,10 +901,12 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'auth_create_password_reset',
     'auth_validate_password_reset',
     'auth_revoke_password_reset',
+    'auth_complete_password_reset',
   ];
 
   const internalAuthFunctions = new Set([
     'auth_lock_scope_keys',
+    'auth_lock_user_credentials',
     'auth_resolve_invitation_institute',
     'auth_resolve_password_reset_user',
   ]);
@@ -931,7 +933,7 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
 
     await expect(
       pool.query(
-        "SELECT * FROM public.auth_create_session($1, $2, $3, $4, now() + interval '1 day', 'ua', '127.0.0.1')",
+        "SELECT * FROM public.auth_create_session($1, $2, $3, $4, now() + interval '1 day', 'ua', '127.0.0.1', 1)",
         [randomUUID(), A, randomUUID(), hashRefreshToken('forged-by-app-user')],
       ),
     ).rejects.toThrow(/permission denied/i);
@@ -1167,7 +1169,7 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     // Forging a session for Institute B using Staff A's membership in Institute A fails inside auth_create_session
     await expect(
       authPool.query(
-        "SELECT * FROM public.auth_create_session($1, $2, $3, $4, now() + interval '1 day', 'test', '127.0.0.1')",
+        "SELECT * FROM public.auth_create_session($1, $2, $3, $4, now() + interval '1 day', 'test', '127.0.0.1', 1)",
         [staffA.userId, B, staffA.membershipId, hashRefreshToken('forge-attempt')],
       ),
     ).rejects.toThrow(/Invalid or inactive user membership/i);
@@ -1354,35 +1356,35 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     // Direct PostgreSQL enforcement via auth_app_user (migration 008):
     // 5-minute challenge succeeds, >5-minute / NULL / past expirations are rejected by PostgreSQL.
     const ok5m = await authPool.query<{ id: string }>(
-      "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + interval '5 minutes') AS id",
+      "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + interval '5 minutes', 1) AS id",
       [seeded.id, hashRefreshToken(`ok-5m-${randomUUID()}`), [A, B]],
     );
     expect(ok5m.rows[0]?.id).toBeTruthy();
 
     await expect(
       authPool.query(
-        "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + interval '5 minutes 1 second')",
+        "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + interval '5 minutes 1 second', 1)",
         [seeded.id, hashRefreshToken(`over-5m-${randomUUID()}`), [A, B]],
       ),
     ).rejects.toThrow(/cannot exceed 5 minutes/i);
 
     await expect(
       authPool.query(
-        "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + interval '1 hour')",
+        "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + interval '1 hour', 1)",
         [seeded.id, hashRefreshToken(`over-1h-${randomUUID()}`), [A, B]],
       ),
     ).rejects.toThrow(/cannot exceed 5 minutes/i);
 
     await expect(
       authPool.query(
-        'SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], NULL)',
+        'SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], NULL, 1)',
         [seeded.id, hashRefreshToken(`null-exp-${randomUUID()}`), [A, B]],
       ),
     ).rejects.toThrow(/must be in the future/i);
 
     await expect(
       authPool.query(
-        "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() - interval '1 second')",
+        "SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() - interval '1 second', 1)",
         [seeded.id, hashRefreshToken(`past-exp-${randomUUID()}`), [A, B]],
       ),
     ).rejects.toThrow(/must be in the future/i);

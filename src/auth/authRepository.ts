@@ -22,6 +22,7 @@ export interface LoginUserRecord {
   email: string;
   fullName: string;
   passwordHash: string;
+  passwordVersion: number;
   userActive: boolean;
   memberships: LoginUserMembership[];
 }
@@ -58,6 +59,7 @@ export async function findUserForLogin(
     email: string;
     full_name: string;
     password_hash: string;
+    password_version: string | number;
     user_active: boolean;
     membership_id: string | null;
     institute_id: string | null;
@@ -87,6 +89,7 @@ export async function findUserForLogin(
     email: first.email,
     fullName: first.full_name,
     passwordHash: first.password_hash,
+    passwordVersion: Number(first.password_version),
     userActive: first.user_active,
     memberships,
   };
@@ -100,6 +103,7 @@ export async function createAuthSession(
     membershipId: string;
     userAgent: string | null;
     ipAddress: string | null;
+    expectedPasswordVersion: number;
     refreshTtlSeconds?: number;
   },
 ): Promise<{ sessionId: string; familyId: string; rawRefreshToken: string }> {
@@ -109,7 +113,7 @@ export async function createAuthSession(
   const expiresAt = new Date(Date.now() + ttl * 1000);
 
   const res = await authPool.query<{ session_id: string; family_id: string }>(
-    'SELECT session_id, family_id FROM public.auth_create_session($1, $2, $3, $4, $5, $6, $7)',
+    'SELECT session_id, family_id FROM public.auth_create_session($1, $2, $3, $4, $5, $6, $7, $8::bigint)',
     [
       params.userId,
       params.instituteId,
@@ -118,6 +122,7 @@ export async function createAuthSession(
       expiresAt,
       params.userAgent ? params.userAgent.slice(0, 300) : null,
       params.ipAddress ? params.ipAddress.slice(0, 64) : null,
+      params.expectedPasswordVersion,
     ],
   );
   const session = res.rows[0];
@@ -304,6 +309,7 @@ export async function createLoginChallenge(
   params: {
     userId: string;
     allowedInstituteIds: string[];
+    expectedPasswordVersion: number;
     ttlSeconds?: number;
   },
 ): Promise<{ challengeId: string; rawChallenge: string; expiresIn: number }> {
@@ -314,8 +320,14 @@ export async function createLoginChallenge(
   // Compute expiration using PostgreSQL database time (`now()`) so the
   // DB-enforced 5-minute maximum lifetime is never affected by app/DB clock skew.
   const res = await authPool.query<{ id: string }>(
-    'SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + make_interval(secs => $4)) AS id',
-    [params.userId, challengeHash, params.allowedInstituteIds, ttlSeconds],
+    'SELECT public.auth_create_login_challenge($1, $2, $3::uuid[], now() + make_interval(secs => $4), $5::bigint) AS id',
+    [
+      params.userId,
+      challengeHash,
+      params.allowedInstituteIds,
+      ttlSeconds,
+      params.expectedPasswordVersion,
+    ],
   );
   const id = res.rows[0]?.id;
   if (!id) throw new Error('Failed to create login challenge');
@@ -917,4 +929,27 @@ export async function revokePasswordReset(
     [params.resetId, params.userId],
   );
   return Boolean(res.rows[0]?.revoked);
+}
+
+/**
+ * Atomically consumes a password-reset token, replaces the user's Argon2id
+ * password hash, increments `users.password_version`, and revokes all refresh
+ * tokens, sessions across every institute, and pending login challenges.
+ * Sends only the SHA-256 token hash and Argon2id password hash to PostgreSQL.
+ */
+export async function completePasswordReset(
+  authPool: pg.Pool,
+  params: {
+    rawToken: string;
+    passwordHash: string;
+  },
+): Promise<void> {
+  const tokenHash = hashRefreshToken(params.rawToken);
+  const res = await authPool.query<{ completed: boolean }>(
+    'SELECT public.auth_complete_password_reset($1, $2) AS completed',
+    [tokenHash, params.passwordHash],
+  );
+  if (!res.rows[0]?.completed) {
+    throw new Error('Failed to complete password reset');
+  }
 }
