@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import express from 'express';
 import type { Router } from 'express';
@@ -12,6 +13,7 @@ import {
   createInstituteUser,
   createInvitation,
   createLoginChallenge,
+  createPasswordReset,
   DEFAULT_LOCKOUT_LEASE_SECONDS,
   DEFAULT_LOCKOUT_MAX_IN_FLIGHT,
   findUserForLogin,
@@ -19,6 +21,7 @@ import {
   recordLoginFailure,
   releaseLoginSlot,
   renewLoginSlot,
+  revokePasswordReset,
   revokeSessionById,
   revokeSessionByRefreshToken,
   rotateRefreshToken,
@@ -48,18 +51,40 @@ import {
   verifyDummyPassword,
   verifyPassword,
 } from './password.js';
+import {
+  buildPasswordResetUrl,
+  createDisabledPasswordResetDelivery,
+  type PasswordResetDelivery,
+} from './passwordResetDelivery.js';
 import { createRateLimiter, type RateLimiter } from './rateLimit.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const INVITE_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
+const SAFE_ERROR_CODE_RE = /^[A-Za-z0-9_:-]{1,48}$/;
 const DEFAULT_LOCKOUT_HEARTBEAT_MS = 4_000;
+const PASSWORD_RESET_PUBLIC_MESSAGE =
+  'If an account with that email exists, a password reset link has been sent.';
+
+function sanitizeDeliveryErrorCode(raw: unknown): string {
+  if (typeof raw === 'string' && SAFE_ERROR_CODE_RE.test(raw.trim())) {
+    return raw.trim().toUpperCase();
+  }
+  return 'DELIVERY_ERROR';
+}
 
 export interface DistributedRiskSecurityEvent {
   event: 'auth.login.distributed_risk';
   emailKeyPrefix: string;
   ipBucket: string;
   keyVersion: number;
+  timestamp: string;
+}
+
+export interface PasswordResetOperationalEvent {
+  event: 'auth.password_reset.delivery_disabled' | 'auth.password_reset.delivery_failed';
+  provider: string;
+  errorCode?: string | undefined;
   timestamp: string;
 }
 
@@ -70,6 +95,11 @@ export interface AuthRoutesOptions {
   invitationIpRateLimiter?: RateLimiter;
   invitationValidateRateLimiter?: RateLimiter;
   invitationAcceptRateLimiter?: RateLimiter;
+  passwordResetRequestIpRateLimiter?: RateLimiter;
+  passwordResetRequestEmailRateLimiter?: RateLimiter;
+  passwordResetDelivery?: PasswordResetDelivery;
+  passwordResetBaseUrl?: string;
+  onPasswordResetDeliveryEvent?: (event: PasswordResetOperationalEvent) => void;
   lockoutConfig?: LockoutHmacConfig;
   lockoutHeartbeatMs?: number;
   lockoutLeaseSeconds?: number;
@@ -122,6 +152,27 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
     createRateLimiter({
       windowMs: 15 * 60 * 1000,
       maxAttempts: 20,
+    });
+  const passwordResetRequestIpLimiter =
+    options.passwordResetRequestIpRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 10,
+    });
+  const passwordResetRequestEmailLimiter =
+    options.passwordResetRequestEmailRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 5,
+    });
+  const passwordResetDelivery =
+    options.passwordResetDelivery ?? createDisabledPasswordResetDelivery();
+  // Ephemeral per-process 32-byte key for pseudonymous in-memory email rate-limiter keys (L-1).
+  const passwordResetEmailLimiterHmacKey = randomBytes(32);
+  const onPasswordResetDeliveryEvent =
+    options.onPasswordResetDeliveryEvent ??
+    ((ev: PasswordResetOperationalEvent) => {
+      console.warn(JSON.stringify(ev));
     });
   const resolveLockoutConfig = (): LockoutHmacConfig =>
     options.lockoutConfig ?? getLockoutHmacConfig(process.env);
@@ -911,6 +962,142 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
       }
     },
   );
+
+  // POST /api/auth/password-reset/request — Account-enumeration-safe password reset request.
+  // Never returns the raw token or URL; returns the identical 200 payload for existing,
+  // nonexistent, and inactive accounts. Rate-limited per IP and per privacy-hashed email.
+  router.post('/api/auth/password-reset/request', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+
+    const { email } = (req.body ?? {}) as { email?: unknown };
+    if (
+      typeof email !== 'string' ||
+      !EMAIL_RE.test(email.trim()) ||
+      email.trim().length > 255
+    ) {
+      res.status(400).json({ error: 'valid email is required' });
+      return;
+    }
+
+    const normalizedEmail = normalizeEmail(email);
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+
+    const ipLimit = passwordResetRequestIpLimiter.check(`ip:${ip}`);
+    if (!ipLimit.allowed) {
+      res.setHeader('Retry-After', String(ipLimit.retryAfterSeconds));
+      res.status(429).json({
+        error: 'too many password reset requests; please try again later',
+      });
+      return;
+    }
+
+    // Apply email-based limiter to normalized requested email regardless of account existence,
+    // keyed by per-process HMAC-SHA256 so plaintext emails are never stored or dictionary-reversible.
+    const emailLimitKey = `email:${createHmac('sha256', passwordResetEmailLimiterHmacKey)
+      .update(normalizedEmail)
+      .digest('hex')}`;
+    const emailLimit = passwordResetRequestEmailLimiter.check(emailLimitKey);
+    if (!emailLimit.allowed) {
+      res.setHeader('Retry-After', String(emailLimit.retryAfterSeconds));
+      res.status(429).json({
+        error: 'too many password reset requests; please try again later',
+      });
+      return;
+    }
+
+    // M-1A: When delivery is disabled (no email provider configured), do not persist
+    // an unusable active reset token; emit a sanitized operational event and return 200.
+    if (passwordResetDelivery.provider === 'disabled') {
+      onPasswordResetDeliveryEvent({
+        event: 'auth.password_reset.delivery_disabled',
+        provider: passwordResetDelivery.provider,
+        timestamp: new Date().toISOString(),
+      });
+      res.status(200).json({ message: PASSWORD_RESET_PUBLIC_MESSAGE });
+      return;
+    }
+
+    const revokeCreatedResetSafely = async (resetId: string, userId: string): Promise<void> => {
+      try {
+        await revokePasswordReset(pool, { resetId, userId });
+      } catch {
+        onPasswordResetDeliveryEvent({
+          event: 'auth.password_reset.delivery_failed',
+          provider: passwordResetDelivery.provider,
+          errorCode: 'RESET_REVOCATION_FAILED',
+          timestamp: new Date().toISOString(),
+        });
+      }
+    };
+
+    try {
+      const created = await createPasswordReset(pool, { email: normalizedEmail });
+      if (created) {
+        let resetUrl: string;
+        try {
+          resetUrl = buildPasswordResetUrl(created.rawToken, {
+            baseUrl: options.passwordResetBaseUrl,
+          });
+        } catch {
+          await revokeCreatedResetSafely(created.resetId, created.userId);
+          onPasswordResetDeliveryEvent({
+            event: 'auth.password_reset.delivery_failed',
+            provider: passwordResetDelivery.provider,
+            errorCode: 'INVALID_RESET_BASE_URL',
+            timestamp: new Date().toISOString(),
+          });
+          res.status(200).json({ message: PASSWORD_RESET_PUBLIC_MESSAGE });
+          return;
+        }
+
+        // NOTE (M-2 deferred): When a real external email provider is integrated,
+        // dispatch delivery via a durable job/outbox rather than awaiting external
+        // network RTT synchronously in the public request path.
+        try {
+          const deliveryResult = await passwordResetDelivery.deliver({
+            email: created.email,
+            resetUrl,
+            expiresAt: created.expiresAt,
+          });
+          if (deliveryResult.status === 'disabled') {
+            await revokeCreatedResetSafely(created.resetId, created.userId);
+            onPasswordResetDeliveryEvent({
+              event: 'auth.password_reset.delivery_disabled',
+              provider: deliveryResult.provider,
+              timestamp: new Date().toISOString(),
+            });
+          } else if (deliveryResult.status === 'failed') {
+            await revokeCreatedResetSafely(created.resetId, created.userId);
+            onPasswordResetDeliveryEvent({
+              event: 'auth.password_reset.delivery_failed',
+              provider: deliveryResult.provider,
+              errorCode: sanitizeDeliveryErrorCode(deliveryResult.errorCode),
+              timestamp: new Date().toISOString(),
+            });
+          }
+        } catch (err) {
+          await revokeCreatedResetSafely(created.resetId, created.userId);
+          const errCode = (err as { code?: unknown } | null)?.code;
+          onPasswordResetDeliveryEvent({
+            event: 'auth.password_reset.delivery_failed',
+            provider: passwordResetDelivery.provider,
+            errorCode: sanitizeDeliveryErrorCode(errCode),
+            timestamp: new Date().toISOString(),
+          });
+        }
+      }
+    } catch {
+      onPasswordResetDeliveryEvent({
+        event: 'auth.password_reset.delivery_failed',
+        provider: passwordResetDelivery.provider,
+        errorCode: 'RESET_REQUEST_FAILED',
+        timestamp: new Date().toISOString(),
+      });
+    }
+
+    res.status(200).json({ message: PASSWORD_RESET_PUBLIC_MESSAGE });
+  });
 
   return router;
 }

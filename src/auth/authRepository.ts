@@ -3,6 +3,7 @@ import type pg from 'pg';
 import {
   INVITATION_TTL_SECONDS,
   LOGIN_CHALLENGE_TTL_SECONDS,
+  PASSWORD_RESET_TTL_SECONDS,
   REFRESH_TOKEN_TTL_SECONDS,
   type UserRole,
 } from './config.js';
@@ -814,4 +815,106 @@ export async function acceptInvitationExistingUser(
     fullName: row.full_name,
     role: row.role,
   };
+}
+
+export interface CreatedPasswordReset {
+  resetId: string;
+  userId: string;
+  email: string;
+  createdAt: Date;
+  expiresAt: Date;
+  rawToken: string;
+}
+
+export interface ValidatedPasswordReset {
+  resetId: string;
+  userId: string;
+  expiresAt: Date;
+}
+
+/**
+ * Generates a 256-bit CSPRNG password-reset token in memory and persists ONLY
+ * its 64-character SHA-256 hash via `public.auth_create_password_reset`.
+ * Returns `null` when no active account matches the normalized email.
+ */
+export async function createPasswordReset(
+  authPool: pg.Pool,
+  params: {
+    email: string;
+    ttlSeconds?: number | undefined;
+  },
+): Promise<CreatedPasswordReset | null> {
+  const rawToken = generateRefreshToken(); // 256 bits CSPRNG
+  const tokenHash = hashRefreshToken(rawToken);
+  const ttlSeconds = params.ttlSeconds ?? PASSWORD_RESET_TTL_SECONDS;
+  const normalized = normalizeEmail(params.email);
+
+  const res = await authPool.query<{
+    reset_id: string;
+    user_id: string;
+    email: string;
+    created_at: Date;
+    expires_at: Date;
+  }>(
+    'SELECT reset_id, user_id, email, created_at, expires_at FROM public.auth_create_password_reset($1, $2, $3::integer)',
+    [normalized, tokenHash, ttlSeconds],
+  );
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  return {
+    resetId: row.reset_id,
+    userId: row.user_id,
+    email: row.email,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    rawToken,
+  };
+}
+
+/**
+ * Non-consuming validation of a password-reset token.
+ * Hashes the raw token with SHA-256 and delegates lookup to `public.auth_validate_password_reset`.
+ */
+export async function validatePasswordResetToken(
+  authPool: pg.Pool,
+  rawToken: string,
+): Promise<ValidatedPasswordReset | null> {
+  const tokenHash = hashRefreshToken(rawToken);
+  const res = await authPool.query<{
+    reset_id: string;
+    user_id: string;
+    expires_at: Date;
+  }>(
+    'SELECT reset_id, user_id, expires_at FROM public.auth_validate_password_reset($1)',
+    [tokenHash],
+  );
+
+  const row = res.rows[0];
+  if (!row) return null;
+
+  return {
+    resetId: row.reset_id,
+    userId: row.user_id,
+    expiresAt: row.expires_at,
+  };
+}
+
+/**
+ * Revokes a single specific unconsumed password-reset record (e.g., when delivery
+ * fails after token creation). Never accepts or handles raw tokens.
+ */
+export async function revokePasswordReset(
+  authPool: pg.Pool,
+  params: {
+    resetId: string;
+    userId: string;
+  },
+): Promise<boolean> {
+  const res = await authPool.query<{ revoked: boolean }>(
+    'SELECT public.auth_revoke_password_reset($1::uuid, $2::uuid) AS revoked',
+    [params.resetId, params.userId],
+  );
+  return Boolean(res.rows[0]?.revoked);
 }
