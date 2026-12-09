@@ -8,6 +8,7 @@ import {
   consumeLoginChallenge,
   createAuthSession,
   createInstituteUser,
+  createInvitation,
   createLoginChallenge,
   DEFAULT_LOCKOUT_LEASE_SECONDS,
   DEFAULT_LOCKOUT_MAX_IN_FLIGHT,
@@ -61,6 +62,8 @@ export interface DistributedRiskSecurityEvent {
 export interface AuthRoutesOptions {
   loginRateLimiter?: RateLimiter;
   challengeRateLimiter?: RateLimiter;
+  invitationAdminRateLimiter?: RateLimiter;
+  invitationIpRateLimiter?: RateLimiter;
   lockoutConfig?: LockoutHmacConfig;
   lockoutHeartbeatMs?: number;
   lockoutLeaseSeconds?: number;
@@ -88,6 +91,18 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
     createRateLimiter({
       windowMs: 15 * 60 * 1000,
       maxAttempts: 30,
+    });
+  const invitationAdminLimiter =
+    options.invitationAdminRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 30,
+    });
+  const invitationIpLimiter =
+    options.invitationIpRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 60,
     });
   const resolveLockoutConfig = (): LockoutHmacConfig =>
     options.lockoutConfig ?? getLockoutHmacConfig(process.env);
@@ -582,6 +597,92 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
           return;
         }
         res.status(500).json({ error: 'user registration failed' });
+      }
+    },
+  );
+
+  // POST /api/auth/invitations — ADMIN-only single-use 24-hour invitation creation.
+  // Derives institute_id strictly from the authenticated actor session (never from client input).
+  // Returns the raw 256-bit invitation token once with no-store headers; only its SHA-256 hash is persisted.
+  router.post(
+    '/api/auth/invitations',
+    requireAuth(pool),
+    requireRole('ADMIN'),
+    async (req: AuthenticatedRequest, res) => {
+      const auth = req.auth!;
+      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      const adminLimit = invitationAdminLimiter.check(`admin:${auth.userId}`);
+      if (!adminLimit.allowed) {
+        res.setHeader('Retry-After', String(adminLimit.retryAfterSeconds));
+        res.status(429).json({ error: 'too many invitation requests; please try again later' });
+        return;
+      }
+      const ipLimit = invitationIpLimiter.check(`ip:${ip}`);
+      if (!ipLimit.allowed) {
+        res.setHeader('Retry-After', String(ipLimit.retryAfterSeconds));
+        res.status(429).json({ error: 'too many invitation requests; please try again later' });
+        return;
+      }
+
+      const { email, role } = (req.body ?? {}) as {
+        email?: unknown;
+        role?: unknown;
+      };
+
+      if (
+        typeof email !== 'string' ||
+        !EMAIL_RE.test(email.trim()) ||
+        email.trim().length > 255
+      ) {
+        res.status(400).json({ error: 'valid email is required' });
+        return;
+      }
+
+      if (role !== undefined && typeof role !== 'string') {
+        res.status(400).json({ error: 'role must be ADMIN, STAFF, or VIEWER' });
+        return;
+      }
+
+      const assignedRole = (role === undefined ? 'STAFF' : role.trim().toUpperCase()) as UserRole;
+      if (!ALLOWED_ROLES.includes(assignedRole)) {
+        res.status(400).json({ error: 'role must be ADMIN, STAFF, or VIEWER' });
+        return;
+      }
+
+      try {
+        const created = await createInvitation(pool, {
+          actorSessionId: auth.sessionId,
+          actorUserId: auth.userId,
+          email,
+          role: assignedRole,
+        });
+
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Pragma', 'no-cache');
+        res.status(201).json({
+          invitation: {
+            id: created.id,
+            instituteId: created.instituteId,
+            email: created.email,
+            role: created.role,
+            createdAt: created.createdAt.toISOString(),
+            expiresAt: created.expiresAt.toISOString(),
+          },
+          inviteToken: created.rawToken,
+        });
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr.code === '23505') {
+          res.status(409).json({
+            error: 'an active invitation or membership already exists for this email',
+          });
+          return;
+        }
+        if (pgErr.code === '42501') {
+          res.status(403).json({ error: 'insufficient permissions' });
+          return;
+        }
+        res.status(500).json({ error: 'invitation creation failed' });
       }
     },
   );

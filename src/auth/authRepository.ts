@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
+  INVITATION_TTL_SECONDS,
   LOGIN_CHALLENGE_TTL_SECONDS,
   REFRESH_TOKEN_TTL_SECONDS,
   type UserRole,
@@ -618,5 +619,73 @@ export async function pruneStaleLoginLockouts(
     deletedLockouts: Number(row.deleted_lockouts ?? 0),
     deletedSlots: Number(row.deleted_slots ?? 0),
     skipped: Boolean(row.skipped),
+  };
+}
+
+export interface CreatedInvitation {
+  id: string;
+  instituteId: string;
+  invitedByUserId: string;
+  email: string;
+  role: UserRole;
+  createdAt: Date;
+  expiresAt: Date;
+  rawToken: string;
+}
+
+/**
+ * Creates a single-use, 24-hour user invitation scoped strictly to the verified
+ * ADMIN actor's institute. Generates a 256-bit CSPRNG token and persists ONLY
+ * its 64-character SHA-256 hash in PostgreSQL via `public.auth_create_invitation`.
+ */
+export async function createInvitation(
+  authPool: pg.Pool,
+  params: {
+    actorSessionId: string;
+    actorUserId: string;
+    email: string;
+    role: UserRole;
+    ttlSeconds?: number;
+  },
+): Promise<CreatedInvitation> {
+  const rawToken = generateRefreshToken(); // 256 bits CSPRNG
+  const tokenHash = hashRefreshToken(rawToken);
+  const ttlSeconds = params.ttlSeconds ?? INVITATION_TTL_SECONDS;
+  const normalized = normalizeEmail(params.email);
+
+  const res = await authPool.query<{
+    id: string;
+    institute_id: string;
+    invited_by_user_id: string;
+    email: string;
+    role: UserRole;
+    created_at: Date;
+    expires_at: Date;
+  }>(
+    'SELECT id, institute_id, invited_by_user_id, email, role, created_at, expires_at FROM public.auth_create_invitation($1::uuid, $2::uuid, $3, $4, $5, $6::integer)',
+    [
+      params.actorSessionId,
+      params.actorUserId,
+      normalized,
+      params.role,
+      tokenHash,
+      ttlSeconds,
+    ],
+  );
+
+  const row = res.rows[0];
+  if (!row) {
+    throw new Error('Failed to create invitation');
+  }
+
+  return {
+    id: row.id,
+    instituteId: row.institute_id,
+    invitedByUserId: row.invited_by_user_id,
+    email: row.email,
+    role: row.role,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    rawToken,
   };
 }

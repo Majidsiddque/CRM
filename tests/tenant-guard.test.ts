@@ -40,6 +40,7 @@ const AUTH_TABLES = [
   'auth_login_challenges',
   'auth_login_lockouts',
   'auth_login_slots',
+  'auth_invitations',
 ];
 
 /** Tables with NO institute row-level security yet. Fix each one, then delete it from here. */
