@@ -8,6 +8,7 @@ import {
   acceptInvitationNewUser,
   acquireLoginSlot,
   clearLoginLockout,
+  completePasswordReset,
   consumeLoginChallenge,
   createAuthSession,
   createInstituteUser,
@@ -26,7 +27,12 @@ import {
   revokeSessionByRefreshToken,
   rotateRefreshToken,
   validateInvitationToken,
+  validatePasswordResetToken,
 } from './authRepository.js';
+import {
+  defaultPasswordResetArgon2Gate,
+  type ConcurrencyGate,
+} from './concurrencyGate.js';
 import { ALLOWED_ROLES, type UserRole } from './config.js';
 import {
   clearRefreshCookie,
@@ -97,6 +103,8 @@ export interface AuthRoutesOptions {
   invitationAcceptRateLimiter?: RateLimiter;
   passwordResetRequestIpRateLimiter?: RateLimiter;
   passwordResetRequestEmailRateLimiter?: RateLimiter;
+  passwordResetConfirmRateLimiter?: RateLimiter;
+  passwordResetHashGate?: ConcurrencyGate;
   passwordResetDelivery?: PasswordResetDelivery;
   passwordResetBaseUrl?: string;
   onPasswordResetDeliveryEvent?: (event: PasswordResetOperationalEvent) => void;
@@ -165,6 +173,14 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
       windowMs: 15 * 60 * 1000,
       maxAttempts: 5,
     });
+  const passwordResetConfirmLimiter =
+    options.passwordResetConfirmRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 20,
+    });
+  const passwordResetHashGate =
+    options.passwordResetHashGate ?? defaultPasswordResetArgon2Gate;
   const passwordResetDelivery =
     options.passwordResetDelivery ?? createDisabledPasswordResetDelivery();
   // Ephemeral per-process 32-byte key for pseudonymous in-memory email rate-limiter keys (L-1).
@@ -405,6 +421,7 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
         const challenge = await createLoginChallenge(pool, {
           userId: user.userId,
           allowedInstituteIds: user.memberships.map((m) => m.instituteId),
+          expectedPasswordVersion: user.passwordVersion,
         });
         res.status(200).json({
           requiresInstituteSelection: true,
@@ -425,6 +442,7 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
         membershipId: selectedMembership.membershipId,
         userAgent: req.header('user-agent') ?? null,
         ipAddress: ip,
+        expectedPasswordVersion: user.passwordVersion,
       });
 
       const signed = await signAccessToken({
@@ -445,8 +463,15 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
           role: selectedMembership.role,
         },
       });
-    } catch {
+    } catch (err) {
       await releaseActiveSlot();
+      const pgErr = err as { code?: string };
+      // Map ONLY the designated stale-credential SQLSTATE ('P0401') to generic 401;
+      // arbitrary DB permission failures (e.g. '42501') remain 500.
+      if (pgErr.code === 'P0401') {
+        res.status(401).json({ error: 'invalid email or password' });
+        return;
+      }
       res.status(500).json({ error: 'login failed' });
     } finally {
       await releaseActiveSlot();
@@ -1097,6 +1122,84 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
     }
 
     res.status(200).json({ message: PASSWORD_RESET_PUBLIC_MESSAGE });
+  });
+
+  // POST /api/auth/password-reset/confirm — Atomic password replacement + account-wide
+  // session, refresh-token-family, and login-challenge revocation.
+  // Accepts ONLY `{ token, newPassword }`. Pre-validates before bounded Argon2id hashing.
+  router.post('/api/auth/password-reset/confirm', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const limit = passwordResetConfirmLimiter.check(`ip:${ip}`);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({
+        error: 'too many password reset attempts; please try again later',
+      });
+      return;
+    }
+
+    const { token, newPassword } = (req.body ?? {}) as {
+      token?: unknown;
+      newPassword?: unknown;
+    };
+
+    if (typeof token !== 'string' || !INVITE_TOKEN_RE.test(token.trim())) {
+      res.status(400).json({ error: 'invalid or expired password reset token' });
+      return;
+    }
+
+    let validatedPassword: string;
+    try {
+      validatedPassword = validatePasswordInput(newPassword);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+
+    const trimmedToken = token.trim();
+
+    try {
+      // Pre-validate before acquiring an Argon2id gate slot or hashing.
+      const precheck = await validatePasswordResetToken(pool, trimmedToken);
+      if (!precheck) {
+        res.status(400).json({ error: 'invalid or expired password reset token' });
+        return;
+      }
+
+      const releaseHashSlot = passwordResetHashGate.tryAcquire();
+      if (!releaseHashSlot) {
+        res.setHeader('Retry-After', '1');
+        res.status(503).json({ error: 'service temporarily busy; please try again' });
+        return;
+      }
+
+      let passwordHash: string;
+      try {
+        passwordHash = await hashPasswordImpl(validatedPassword);
+      } finally {
+        releaseHashSlot();
+      }
+
+      await completePasswordReset(pool, {
+        rawToken: trimmedToken,
+        passwordHash,
+      });
+
+      clearRefreshCookie(res);
+      res.status(200).json({
+        message: 'Password has been reset successfully. Please sign in with your new password.',
+      });
+    } catch (err) {
+      const pgErr = err as { code?: string };
+      if (pgErr.code === 'P0002') {
+        res.status(400).json({ error: 'invalid or expired password reset token' });
+        return;
+      }
+      res.status(500).json({ error: 'password reset failed' });
+    }
   });
 
   return router;

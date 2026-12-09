@@ -144,6 +144,7 @@ export async function createAuthenticatedTestUser(
     membershipId: created.membershipId,
     userAgent: 'vitest',
     ipAddress: '127.0.0.1',
+    expectedPasswordVersion: 1,
   });
 
   const signed = await signAccessToken({
