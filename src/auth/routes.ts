@@ -3,6 +3,8 @@ import express from 'express';
 import type { Router } from 'express';
 import type pg from 'pg';
 import {
+  acceptInvitationExistingUser,
+  acceptInvitationNewUser,
   acquireLoginSlot,
   clearLoginLockout,
   consumeLoginChallenge,
@@ -20,6 +22,7 @@ import {
   revokeSessionById,
   revokeSessionByRefreshToken,
   rotateRefreshToken,
+  validateInvitationToken,
 } from './authRepository.js';
 import { ALLOWED_ROLES, type UserRole } from './config.js';
 import {
@@ -49,6 +52,7 @@ import { createRateLimiter, type RateLimiter } from './rateLimit.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const INVITE_TOKEN_RE = /^[A-Za-z0-9_-]{32,128}$/;
 const DEFAULT_LOCKOUT_HEARTBEAT_MS = 4_000;
 
 export interface DistributedRiskSecurityEvent {
@@ -64,6 +68,8 @@ export interface AuthRoutesOptions {
   challengeRateLimiter?: RateLimiter;
   invitationAdminRateLimiter?: RateLimiter;
   invitationIpRateLimiter?: RateLimiter;
+  invitationValidateRateLimiter?: RateLimiter;
+  invitationAcceptRateLimiter?: RateLimiter;
   lockoutConfig?: LockoutHmacConfig;
   lockoutHeartbeatMs?: number;
   lockoutLeaseSeconds?: number;
@@ -71,6 +77,7 @@ export interface AuthRoutesOptions {
   onSecurityEvent?: (event: DistributedRiskSecurityEvent) => void;
   renewLoginSlotFn?: typeof renewLoginSlot;
   verifyPasswordFn?: typeof verifyPassword;
+  hashPasswordFn?: typeof hashPassword;
   nowMs?: () => number;
 }
 
@@ -104,6 +111,18 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
       windowMs: 15 * 60 * 1000,
       maxAttempts: 60,
     });
+  const invitationValidateLimiter =
+    options.invitationValidateRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 30,
+    });
+  const invitationAcceptLimiter =
+    options.invitationAcceptRateLimiter ??
+    createRateLimiter({
+      windowMs: 15 * 60 * 1000,
+      maxAttempts: 20,
+    });
   const resolveLockoutConfig = (): LockoutHmacConfig =>
     options.lockoutConfig ?? getLockoutHmacConfig(process.env);
   const lockoutHeartbeatMs = options.lockoutHeartbeatMs ?? DEFAULT_LOCKOUT_HEARTBEAT_MS;
@@ -116,6 +135,7 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
     });
   const renewSlotImpl = options.renewLoginSlotFn ?? renewLoginSlot;
   const verifyPasswordImpl = options.verifyPasswordFn ?? verifyPassword;
+  const hashPasswordImpl = options.hashPasswordFn ?? hashPassword;
   const nowMsImpl = options.nowMs ?? (() => performance.now());
   const clampedLeaseSeconds = Math.max(1, Math.min(Math.trunc(lockoutLeaseSeconds), 15));
   const clampedLeaseMs = clampedLeaseSeconds * 1000;
@@ -683,6 +703,211 @@ export function authRoutes(pool: pg.Pool, options: AuthRoutesOptions = {}): Rout
           return;
         }
         res.status(500).json({ error: 'invitation creation failed' });
+      }
+    },
+  );
+
+  // POST /api/auth/invitations/validate — Non-consuming invitation token validation.
+  // Hashes token with SHA-256 and resolves via dedicated RLS lookup helper.
+  router.post('/api/auth/invitations/validate', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const limit = invitationValidateLimiter.check(`ip:${ip}`);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'too many invitation validation requests; please try again later' });
+      return;
+    }
+
+    const { token } = (req.body ?? {}) as { token?: unknown };
+    if (typeof token !== 'string' || !INVITE_TOKEN_RE.test(token.trim())) {
+      res.status(400).json({ error: 'invalid or expired invitation' });
+      return;
+    }
+
+    try {
+      const valid = await validateInvitationToken(pool, token.trim());
+      if (!valid) {
+        res.status(400).json({ error: 'invalid or expired invitation' });
+        return;
+      }
+
+      res.status(200).json({
+        valid: true,
+        invitation: {
+          instituteId: valid.instituteId,
+          email: valid.email,
+          role: valid.role,
+          expiresAt: valid.expiresAt.toISOString(),
+          userExists: valid.userExists,
+        },
+      });
+    } catch {
+      res.status(500).json({ error: 'invitation validation failed' });
+    }
+  });
+
+  // POST /api/auth/invitations/accept — Atomic new-user invitation acceptance.
+  // Rejects existing accounts with 409 so passwords can NEVER be overwritten unauthenticated.
+  // Does not automatically issue a session; users sign in via POST /api/auth/login.
+  router.post('/api/auth/invitations/accept', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Pragma', 'no-cache');
+
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const limit = invitationAcceptLimiter.check(`ip:${ip}`);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({ error: 'too many invitation acceptance requests; please try again later' });
+      return;
+    }
+
+    const { token, password, fullName } = (req.body ?? {}) as {
+      token?: unknown;
+      password?: unknown;
+      fullName?: unknown;
+    };
+
+    if (typeof token !== 'string' || !INVITE_TOKEN_RE.test(token.trim())) {
+      res.status(400).json({ error: 'invalid or expired invitation' });
+      return;
+    }
+
+    let validatedPassword: string;
+    try {
+      validatedPassword = validatePasswordInput(password);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+
+    if (fullName !== undefined && (typeof fullName !== 'string' || fullName.trim().length > 150)) {
+      res.status(400).json({ error: 'fullName must be a string up to 150 characters' });
+      return;
+    }
+
+    try {
+      const trimmedToken = token.trim();
+      // Pre-validate before expensive Argon2id hashing to prevent unauthenticated CPU/memory DoS.
+      // Does NOT consume or reserve the token; acceptInvitationNewUser atomically re-validates
+      // under FOR UPDATE before creating the account and consuming the invitation.
+      const precheck = await validateInvitationToken(pool, trimmedToken);
+      if (!precheck) {
+        res.status(400).json({ error: 'invalid or expired invitation' });
+        return;
+      }
+      if (precheck.userExists) {
+        res.status(409).json({
+          error: 'an account with this email already exists; please sign in to accept the invitation',
+        });
+        return;
+      }
+
+      const passwordHash = await hashPasswordImpl(validatedPassword);
+      const accepted = await acceptInvitationNewUser(pool, {
+        rawToken: trimmedToken,
+        fullName: fullName === undefined ? undefined : fullName.trim(),
+        passwordHash,
+      });
+
+      res.status(201).json({
+        user: {
+          id: accepted.userId,
+          email: accepted.email,
+          fullName: accepted.fullName,
+        },
+        membership: {
+          id: accepted.membershipId,
+          instituteId: accepted.instituteId,
+          role: accepted.role,
+        },
+      });
+    } catch (err) {
+      const pgErr = err as { code?: string };
+      if (pgErr.code === 'P0002') {
+        res.status(400).json({ error: 'invalid or expired invitation' });
+        return;
+      }
+      if (pgErr.code === '23505') {
+        res.status(409).json({
+          error: 'an account with this email already exists; please sign in to accept the invitation',
+        });
+        return;
+      }
+      res.status(500).json({ error: 'invitation acceptance failed' });
+    }
+  });
+
+  // POST /api/auth/invitations/accept-existing — Authenticated existing-user acceptance.
+  // Verifies live session in DB, compares normalized emails, preserves existing password & memberships.
+  router.post(
+    '/api/auth/invitations/accept-existing',
+    requireAuth(pool),
+    async (req: AuthenticatedRequest, res) => {
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('Pragma', 'no-cache');
+
+      const auth = req.auth!;
+      const ip = req.ip || req.socket.remoteAddress || 'unknown';
+      const userLimit = invitationAcceptLimiter.check(`user:${auth.userId}`);
+      if (!userLimit.allowed) {
+        res.setHeader('Retry-After', String(userLimit.retryAfterSeconds));
+        res.status(429).json({
+          error: 'too many invitation acceptance requests; please try again later',
+        });
+        return;
+      }
+      const ipLimit = invitationAcceptLimiter.check(`ip:${ip}`);
+      if (!ipLimit.allowed) {
+        res.setHeader('Retry-After', String(ipLimit.retryAfterSeconds));
+        res.status(429).json({
+          error: 'too many invitation acceptance requests; please try again later',
+        });
+        return;
+      }
+
+      const { token } = (req.body ?? {}) as { token?: unknown };
+      if (typeof token !== 'string' || !INVITE_TOKEN_RE.test(token.trim())) {
+        res.status(400).json({ error: 'invalid or expired invitation' });
+        return;
+      }
+
+      try {
+        const accepted = await acceptInvitationExistingUser(pool, {
+          actorSessionId: auth.sessionId,
+          actorUserId: auth.userId,
+          rawToken: token.trim(),
+        });
+
+        res.status(200).json({
+          user: {
+            id: accepted.userId,
+            email: accepted.email,
+            fullName: accepted.fullName,
+          },
+          membership: {
+            id: accepted.membershipId,
+            instituteId: accepted.instituteId,
+            role: accepted.role,
+          },
+        });
+      } catch (err) {
+        const pgErr = err as { code?: string };
+        if (pgErr.code === 'P0002') {
+          res.status(400).json({ error: 'invalid or expired invitation' });
+          return;
+        }
+        if (pgErr.code === '42501') {
+          res.status(403).json({ error: 'invitation email does not match authenticated user' });
+          return;
+        }
+        if (pgErr.code === '23505') {
+          res.status(409).json({ error: 'user is already an active member of this institute' });
+          return;
+        }
+        res.status(500).json({ error: 'invitation acceptance failed' });
       }
     },
   );
