@@ -95,7 +95,7 @@ After starting the development server (`npm run dev`), open http://localhost:300
 - Attack simulation tests (read, update, delete, insert attacks)
 - Table isolation verification (students, courses, enquiries, payments)
 - Database schema and RLS policy details
-- Automated test results (127 tests)
+- Automated test suite results (see CI for the current count)
 - Razorpay integration status
 - Cloud deployment health checks
 
@@ -273,7 +273,7 @@ terraform apply  # Only after review
 
 GitHub Actions automatically:
 - Runs linting and type checking
-- Executes all 127 tests (20 app + 88 isolation + 19 CRM API)
+- Executes the complete automated test suite, including data isolation tests
 - Builds Docker image
 - Deploys to staging (on main branch)
 

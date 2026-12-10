@@ -1,6 +1,4 @@
-// Temporary mock to bypass Windows native module issues
-// @ts-expect-error Temporary Windows test shim; replace with the real Argon2 module before deployment.
-import argon2 from './argon2-mock.js';
+import argon2 from 'argon2';
 
 export const MIN_PASSWORD_LENGTH = 12;
 export const MAX_PASSWORD_LENGTH = 128;

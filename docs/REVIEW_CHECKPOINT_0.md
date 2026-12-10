@@ -18,7 +18,7 @@
 - Jobs use increasing retry waits and a failed-job ledger/replay route. Payment outbox events are committed with their payment record and relayed idempotently into the jobs queue.
 - HTTP responses and structured request logs carry `x-trace-id`; a configured `ERROR_TRACKING_ENDPOINT` receives error events. The local collector test passed; no endpoint/token is configured in staging.
 - Storage upload reservations enforce quota before issuing a signed POST policy. Upload completion verifies content type, exact length and file signature, then requires a ClamAV scan in production.
-- Local typecheck/build passed. The experiment suite passed 76/76; messaging/infrastructure 39/39; trace/scanner 8/8; data separation 99/99. The complete run had 412 tests pass, but Vitest reported one unexpected worker exit and exited nonzero. Terraform fmt/validate passed.
+- Local verification on Node 24.22.3 passed: lint, typecheck, build, and `npm run test:all` (434 tests across 37 files, including isolation). Authentication now uses the real Argon2id package; the SHA-256 mock has been removed. Use Node 22 or later locally because Node 20 is below the supported runtime for native Argon2. Terraform formatting passed; `terraform validate` failed because the installed AWS provider plugin crashed before returning its schema.
 
 ## Open actions
 
@@ -29,6 +29,6 @@
 5. Configure an HTTPS `ERROR_TRACKING_ENDPOINT` and populate its token secret in staging.
 6. Confirm whether to raise the video quota or explicitly authorize removal of existing staging objects before the cloud experiment.
 7. Ask a repository admin to require the `build` check on protected branches.
-8. Restore the real Argon2id password module before any backend release; the current workspace includes an existing temporary SHA-256 auth mock and must not be deployed.
+8. After staging authentication configuration and HTTPS are ready, deploy and verify the updated backend; the Argon2id implementation is now in place.
 
 Full narrative: `EXPERIMENT_RESULTS.md`. Tracker: `REGISTRATIONS_TRACKER.csv`.
