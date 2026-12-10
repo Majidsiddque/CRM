@@ -25,6 +25,7 @@ const oldEnv = {
   limit: process.env.STORAGE_LIMIT_BYTES,
 };
 const token = 'storage-test-ops-token';
+const validMp4 = new Uint8Array([0, 0, 0, 12, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]);
 
 beforeAll(async () => {
   s3 = createServer((req, res) => {
@@ -83,11 +84,52 @@ afterAll(async () => {
 });
 
 async function usedBytes() {
-  const result = await pool.query('select used_bytes from storage_usage where id=1');
+  const result = await pool.query(
+    `select greatest((select used_bytes from storage_usage where id=1),
+      (select coalesce(sum(size_bytes),0) from video_objects)) as used_bytes`,
+  );
   return Number(result.rows[0]?.used_bytes ?? 0);
 }
 
 describe('video storage experiment', () => {
+  it('mints a temporary upload POST with signed type and byte-range policy', async () => {
+    const startingUsage = await usedBytes();
+    let reservationId: string | undefined;
+    process.env.STORAGE_LIMIT_BYTES = String(startingUsage + validMp4.byteLength);
+    try {
+      const response = await fetch(`${base}/api/videos/upload-link`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-ops-token': token },
+        body: JSON.stringify({ contentType: 'video/mp4', sizeBytes: validMp4.byteLength }),
+      });
+      expect(response.status).toBe(201);
+      const link = await response.json() as { uploadId: string; uploadUrl: string; formFields: Record<string, string>; expiresInSeconds: number };
+      reservationId = link.uploadId;
+      expect(link.expiresInSeconds).toBe(600);
+      expect(new URL(link.uploadUrl).origin).toBe(s3Base);
+      const policyValue = link.formFields.policy ?? link.formFields.Policy ?? '';
+      const policy = JSON.parse(Buffer.from(policyValue, 'base64').toString('utf8')) as { conditions: unknown[] };
+      expect(policy.conditions).toContainEqual(['content-length-range', 1, validMp4.byteLength]);
+      expect(policy.conditions).toContainEqual(['eq', '$Content-Type', 'video/mp4']);
+      expect(await usedBytes()).toBe(startingUsage + validMp4.byteLength);
+
+      const invalidType = await fetch(`${base}/api/videos/upload-link`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-token': token },
+        body: JSON.stringify({ contentType: 'text/plain', sizeBytes: validMp4.byteLength }),
+      });
+      expect(invalidType.status).toBe(415);
+      const tooLarge = await fetch(`${base}/api/videos/upload-link`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'x-ops-token': token },
+        body: JSON.stringify({ contentType: 'video/mp4', sizeBytes: 50 * 1024 * 1024 + 1 }),
+      });
+      expect(tooLarge.status).toBe(413);
+    } finally {
+      if (reservationId) await pool.query('delete from pending_video_uploads where id=$1', [reservationId]);
+      await pool.query('update storage_usage set used_bytes=$1 where id=1', [startingUsage]);
+      if (oldEnv.limit === undefined) delete process.env.STORAGE_LIMIT_BYTES; else process.env.STORAGE_LIMIT_BYTES = oldEnv.limit;
+    }
+  });
+
   it('rejects upload and playback-link minting without the ops token', async () => {
     const upload = await fetch(`${base}/api/videos`, { method: 'POST', headers: { 'content-type': 'video/mp4' }, body: new Uint8Array([1]) });
     expect(upload.status).toBe(401);
@@ -95,9 +137,16 @@ describe('video storage experiment', () => {
     expect(play.status).toBe(401);
   });
 
+  it('rejects a declared video MIME type when the file signature does not match', async () => {
+    const response = await fetch(`${base}/api/videos`, {
+      method: 'POST', headers: { 'content-type': 'video/mp4', 'x-ops-token': token }, body: new Uint8Array([1, 2, 3, 4]),
+    });
+    expect(response.status).toBe(415);
+  });
+
   it('uploads within quota, rejects the next upload, and serves an expiring signed link', async () => {
     const startingUsage = await usedBytes();
-    const body = new Uint8Array([0, 1, 2, 3, 4, 5]);
+    const body = validMp4;
     process.env.STORAGE_LIMIT_BYTES = String(startingUsage + body.byteLength);
     try {
       const response = await fetch(`${base}/api/videos`, {
@@ -111,7 +160,7 @@ describe('video storage experiment', () => {
       expect(direct.searchParams.get('X-Amz-Signature')).toMatch(/^[a-f0-9]{64}$/);
 
       const denied = await fetch(`${base}/api/videos`, {
-        method: 'POST', headers: { 'content-type': 'video/mp4', 'x-ops-token': token }, body: new Uint8Array([7]),
+        method: 'POST', headers: { 'content-type': 'video/mp4', 'x-ops-token': token }, body,
       });
       expect(denied.status).toBe(413);
       expect(await usedBytes()).toBe(startingUsage + body.byteLength);
@@ -136,11 +185,11 @@ describe('video storage experiment', () => {
 
   it('does not count an object when storage rejects the upload', async () => {
     const startingUsage = await usedBytes();
-    process.env.STORAGE_LIMIT_BYTES = String(startingUsage + 10);
+    process.env.STORAGE_LIMIT_BYTES = String(startingUsage + validMp4.byteLength);
     rejectPutAttempts = 10;
     try {
       const response = await fetch(`${base}/api/videos`, {
-        method: 'POST', headers: { 'content-type': 'video/mp4', 'x-ops-token': token }, body: new Uint8Array([1, 2, 3]),
+        method: 'POST', headers: { 'content-type': 'video/mp4', 'x-ops-token': token }, body: validMp4,
       });
       expect(response.status).toBe(500);
       expect(await usedBytes()).toBe(startingUsage);

@@ -19,6 +19,9 @@ describe('staging ECS migration & HTTPS infrastructure security invariants', () 
     expect(dbTf).toContain('resource "aws_secretsmanager_secret" "auth_database_url"');
     expect(dbTf).toContain('resource "aws_secretsmanager_secret" "auth_jwt_secret"');
     expect(dbTf).toContain('resource "aws_secretsmanager_secret" "attendance_device_token"');
+    expect(dbTf).toContain('resource "aws_secretsmanager_secret" "whatsapp_credentials"');
+    expect(dbTf).toContain('resource "aws_secretsmanager_secret" "error_tracking_token"');
+    expect(mainTf).toContain('aws_secretsmanager_secret.error_tracking_token.arn');
     expect(dbTf).toMatch(
       /data "aws_iam_policy_document" "backend_secrets"[\s\S]*?aws_secretsmanager_secret\.database_url\.arn[\s\S]*?aws_secretsmanager_secret\.auth_database_url\.arn[\s\S]*?aws_secretsmanager_secret\.auth_jwt_secret\.arn[\s\S]*?aws_secretsmanager_secret\.attendance_device_token\.arn/,
     );
@@ -30,6 +33,13 @@ describe('staging ECS migration & HTTPS infrastructure security invariants', () 
     expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required AUTH_JWT_SECRET secret');
     expect(ciYml).toContain('Task definition ${NAME}-backend is missing the required ATTENDANCE_DEVICE_TOKEN secret');
     expect(ciYml).toContain('${NAME}/attendance-device-token');
+    expect(ciYml).toContain('${NAME}/whatsapp-credentials');
+    expect(ciYml).toContain('WHATSAPP_WEBHOOK_VERIFY_TOKEN');
+    expect(mainTf).toContain('CLAMAV_HOST');
+    expect(mainTf).toContain('ERROR_TRACKING_ENDPOINT');
+    expect(ciYml).toContain('set -euo pipefail');
+    expect(ciYml).not.toContain('skip_deployment=true');
+    expect(ciYml).not.toContain('skip_deployment=false');
   });
 
   it('configures the unified db-migrate ECS task with RDS master read and dual runtime secret initialization', () => {
@@ -49,6 +59,7 @@ describe('staging ECS migration & HTTPS infrastructure security invariants', () 
     expect(deployPolicyBlock).toContain('ecs:RunTask');
     expect(deployPolicyBlock).toContain('ecs:cluster');
     expect(deployPolicyBlock).toContain('ecs:DescribeTasks');
+    expect(deployPolicyBlock).toContain('ecs:DescribeClusters');
     expect(deployPolicyBlock).toContain('aws_iam_role.migrator.arn');
     expect(deployPolicyBlock).not.toContain('secretsmanager:GetSecretValue');
     expect(deployPolicyBlock).not.toContain('secretsmanager:PutSecretValue');

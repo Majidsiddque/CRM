@@ -61,7 +61,7 @@ describe('operator read-only endpoints', () => {
       if (endpoint === '/api/ops/storage') expect(JSON.parse(body)).toEqual({ usedBytes: 42, limitBytes: 524288000 });
       if (endpoint === '/api/ops/punches') expect(body).toContain('body_size');
       if (endpoint === '/api/ops/registrations') expect(JSON.parse(body).rows).toHaveLength(4);
-      if (endpoint === '/api/ops/status') expect(JSON.parse(body).experiments).toHaveLength(3);
+      if (endpoint === '/api/ops/status') expect(JSON.parse(body).experiments).toHaveLength(4);
       if (endpoint === '/api/ops/punches') expect(queries.join(' ')).not.toMatch(/select[^;]*headers|select[^;]*,\s*body\b/i);
       if (endpoint === '/api/videos') expect(queries.join(' ')).not.toMatch(/select[^;]*(content_type|signed_url)/i);
       if (endpoint === '/api/ops/jobs') expect(queries.join(' ')).not.toMatch(/select[^;]*payload/i);

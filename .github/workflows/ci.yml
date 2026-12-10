@@ -157,28 +157,24 @@ jobs:
           echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
 
       - name: Check infrastructure exists
-        id: check_infra
         run: |
-          set +e  # Don't fail on error, we'll handle it
-          
-          # Check if ECS cluster exists
-          aws ecs describe-clusters --clusters "${NAME}" --query 'clusters[0].status' --output text 2>/dev/null | grep -q "ACTIVE"
-          CLUSTER_EXISTS=$?
-          
-          # Check if secrets exist
-          aws secretsmanager describe-secret --secret-id "${NAME}/database-url" &>/dev/null
-          DB_SECRET_EXISTS=$?
-          
-          if [ $CLUSTER_EXISTS -ne 0 ] || [ $DB_SECRET_EXISTS -ne 0 ]; then
-            echo "::warning::Infrastructure not found. Skipping deployment. Please apply Terraform first: cd infra/staging && terraform apply"
-            echo "skip_deployment=true" >> $GITHUB_OUTPUT
-            exit 0
+          set -euo pipefail
+
+          CLUSTER_STATUS=$(aws ecs describe-clusters \
+            --clusters "${NAME}" \
+            --query 'clusters[0].status' \
+            --output text)
+          if [ "$CLUSTER_STATUS" != "ACTIVE" ]; then
+            echo "::error::Staging ECS cluster ${NAME} is not ACTIVE (status=${CLUSTER_STATUS})."
+            exit 1
           fi
-          
-          echo "skip_deployment=false" >> $GITHUB_OUTPUT
+
+          aws secretsmanager describe-secret \
+            --secret-id "${NAME}/database-url" \
+            --query Name --output text > /dev/null
+
 
       - name: Register new task definition revision
-        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           set -euo pipefail
           ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
@@ -191,6 +187,8 @@ jobs:
           RAZORPAY_KEY_ID_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-id" --query ARN --output text)
           RAZORPAY_KEY_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-key-secret" --query ARN --output text)
           RAZORPAY_WEBHOOK_SECRET_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/razorpay-webhook-secret" --query ARN --output text)
+          WHATSAPP_CREDENTIALS_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/whatsapp-credentials" --query ARN --output text)
+          ERROR_TRACKING_TOKEN_ARN=$(aws secretsmanager describe-secret --secret-id "${NAME}/error-tracking-token" --query ARN --output text)
 
           aws ecs describe-task-definition --task-definition "${NAME}-backend" \
             --query taskDefinition > current.json
@@ -219,6 +217,8 @@ jobs:
             --arg razorpay_key_id_arn "$RAZORPAY_KEY_ID_ARN" \
             --arg razorpay_key_secret_arn "$RAZORPAY_KEY_SECRET_ARN" \
             --arg razorpay_webhook_secret_arn "$RAZORPAY_WEBHOOK_SECRET_ARN" \
+            --arg whatsapp_credentials_arn "$WHATSAPP_CREDENTIALS_ARN" \
+            --arg error_tracking_token_arn "$ERROR_TRACKING_TOKEN_ARN" \
             'del(.taskDefinitionArn, .revision, .status, .requiresAttributes,
                 .compatibilities, .registeredAt, .registeredBy)
             | (.containerDefinitions[0].environment // []) as $oldEnv
@@ -235,7 +235,7 @@ jobs:
                   {name:"RDS_CA_CERT_PATH",value:"/app/rds-global-bundle.pem"}
                 ])
             | .containerDefinitions[0].secrets =
-                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "AUTH_DATABASE_URL" and .name != "AUTH_JWT_SECRET" and .name != "OPS_TOKEN" and .name != "ATTENDANCE_DEVICE_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET")] + [
+                ([$oldSecrets[] | select(.name != "DATABASE_URL" and .name != "AUTH_DATABASE_URL" and .name != "AUTH_JWT_SECRET" and .name != "OPS_TOKEN" and .name != "ATTENDANCE_DEVICE_TOKEN" and .name != "RAZORPAY_KEY_ID" and .name != "RAZORPAY_KEY_SECRET" and .name != "RAZORPAY_WEBHOOK_SECRET" and .name != "WHATSAPP_ACCESS_TOKEN" and .name != "WHATSAPP_PHONE_NUMBER_ID" and .name != "WHATSAPP_WEBHOOK_VERIFY_TOKEN" and .name != "META_APP_SECRET" and .name != "ERROR_TRACKING_TOKEN")] + [
                   {name:"DATABASE_URL",valueFrom:$database_url_arn},
                   {name:"AUTH_DATABASE_URL",valueFrom:$auth_database_url_arn},
                   {name:"AUTH_JWT_SECRET",valueFrom:$auth_jwt_secret_arn},
@@ -244,6 +244,11 @@ jobs:
                   {name:"RAZORPAY_KEY_ID",valueFrom:$razorpay_key_id_arn},
                   {name:"RAZORPAY_KEY_SECRET",valueFrom:$razorpay_key_secret_arn},
                   {name:"RAZORPAY_WEBHOOK_SECRET",valueFrom:$razorpay_webhook_secret_arn}
+                  ,{name:"WHATSAPP_ACCESS_TOKEN",valueFrom:($whatsapp_credentials_arn + ":WHATSAPP_ACCESS_TOKEN::")}
+                  ,{name:"WHATSAPP_PHONE_NUMBER_ID",valueFrom:($whatsapp_credentials_arn + ":WHATSAPP_PHONE_NUMBER_ID::")}
+                  ,{name:"WHATSAPP_WEBHOOK_VERIFY_TOKEN",valueFrom:($whatsapp_credentials_arn + ":WHATSAPP_WEBHOOK_VERIFY_TOKEN::")}
+                  ,{name:"META_APP_SECRET",valueFrom:($whatsapp_credentials_arn + ":META_APP_SECRET::")}
+                  ,{name:"ERROR_TRACKING_TOKEN",valueFrom:$error_tracking_token_arn}
                 ])' current.json > next.json
 
           if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "DATABASE_URL" and (.valueFrom | length > 0))' next.json > /dev/null; then
@@ -262,13 +267,16 @@ jobs:
             echo "::error::Task definition ${NAME}-backend is missing the required ATTENDANCE_DEVICE_TOKEN secret."
             exit 1
           fi
+          if ! jq -e 'any(.containerDefinitions[0].secrets[]?; .name == "WHATSAPP_ACCESS_TOKEN" and (.valueFrom | length > 0))' next.json > /dev/null; then
+            echo "::error::Task definition ${NAME}-backend is missing the shared WhatsApp credential secret."
+            exit 1
+          fi
 
           ARN=$(aws ecs register-task-definition --cli-input-json file://next.json \
             --query taskDefinition.taskDefinitionArn --output text)
           echo "TASK_DEF_ARN=$ARN" >> "$GITHUB_ENV"
 
       - name: Register migration task definition revision
-        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           set -euo pipefail
           aws ecs describe-task-definition --task-definition "${NAME}-db-migrate" \
@@ -286,7 +294,6 @@ jobs:
       # Runs baseline schema + role setup + numbered migrations (001..008+) once in
       # a dedicated Fargate task before the application service is updated.
       - name: Run one-off staging database migration task
-        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           set -euo pipefail
           NET_CFG=$(aws ecs describe-services \
@@ -331,14 +338,12 @@ jobs:
           fi
 
       - name: Deploy to ECS and wait until stable
-        if: steps.check_infra.outputs.skip_deployment != 'true'
         run: |
           aws ecs update-service --cluster "$NAME" --service "${NAME}-backend" \
             --task-definition "$TASK_DEF_ARN" > /dev/null
           aws ecs wait services-stable --cluster "$NAME" --services "${NAME}-backend"
 
       - name: Check health and readiness endpoints
-        if: steps.check_infra.outputs.skip_deployment != 'true'
         env:
           STAGING_BASE_URL: ${{ vars.STAGING_BASE_URL }}
         run: |

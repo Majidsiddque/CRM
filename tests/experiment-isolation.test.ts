@@ -9,7 +9,7 @@ import { createApp } from '../src/app.js';
 const pool = new pg.Pool({
   connectionString: getTestDatabaseUrl(),
 });
-const sharedTables = ['raw_punches', 'punches', 'processed_raw_punches', 'storage_usage', 'video_objects', 'jobs', 'failed_jobs'];
+const sharedTables = ['raw_punches', 'punches', 'processed_raw_punches', 'storage_usage', 'video_objects', 'pending_video_uploads', 'jobs', 'failed_jobs', 'outbox_events'];
 const oldOpsToken = process.env.OPS_TOKEN;
 let api: Server;
 let base = '';

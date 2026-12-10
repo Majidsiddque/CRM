@@ -1,4 +1,5 @@
 import type pg from 'pg';
+import { runOneOutboxEvent } from './outbox.js';
 
 export type JobHandler = (payload: unknown) => Promise<void>;
 const handlers = new Map<string, JobHandler>();
@@ -50,7 +51,11 @@ export function startJobWorker(pool: pg.Pool) {
   let stopped = false;
   const loop = async () => {
     while (!stopped) {
-      try { if (!(await runOneJob(pool))) await new Promise((resolve) => setTimeout(resolve, 1000)); }
+      try {
+        const published = await runOneOutboxEvent(pool);
+        const processed = await runOneJob(pool);
+        if (!published && !processed) await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
       catch (e) { console.error('job worker error:', (e as Error).message); await new Promise((resolve) => setTimeout(resolve, 1000)); }
     }
   };

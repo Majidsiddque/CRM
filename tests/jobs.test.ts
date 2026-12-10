@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { registerApplicationJobs } from '../src/application-jobs.js';
 import { enqueueJob, registerJob, runOneJob } from '../src/jobs.js';
+import { recordOutboxEvent, runOneOutboxEvent } from '../src/outbox.js';
 
 const pool = new pg.Pool({
   connectionString: getTestDatabaseUrl(),
@@ -34,9 +35,39 @@ afterAll(async () => {
 });
 
 describe('background job queue', () => {
+  it('relays committed outbox events exactly once into the durable jobs table', async () => {
+    const kind = `outbox-${randomUUID()}`;
+    const key = `event-${randomUUID()}`;
+    registerJob(kind, async () => undefined);
+    const client = await pool.connect();
+    try {
+      await client.query('begin');
+      await recordOutboxEvent(client, key, kind, { durable: true });
+      await client.query('commit');
+    } finally {
+      client.release();
+    }
+    expect(await runOneOutboxEvent(pool, key)).toBe(true);
+    expect(await runOneOutboxEvent(pool, key)).toBe(false);
+    const rows = await pool.query(
+      `select o.published_at, j.outbox_event_id, j.payload
+       from outbox_events o join jobs j on j.outbox_event_id=o.id where o.event_key=$1`,
+      [key],
+    );
+    expect(rows.rowCount).toBe(1);
+    expect(rows.rows[0]?.published_at).toBeInstanceOf(Date);
+    expect(rows.rows[0]?.payload).toEqual({ durable: true });
+  });
+
+  it('adds a trace code to every HTTP response', async () => {
+    const response = await fetch(`${base}/health`);
+    expect(response.headers.get('x-trace-id')).toMatch(/^[0-9a-f-]{36}$/i);
+  });
+
   it('registers useful application handlers', async () => {
     registerApplicationJobs(pool);
     const kind = 'storage.reconcile_quota';
+    await pool.query("update jobs set status='succeeded' where kind=$1 and status='queued'", [kind]);
     const before = await pool.query(
       `select (select used_bytes from storage_usage where id=1)::text as used,
               (select coalesce(sum(size_bytes), 0)::text from video_objects) as actual`,

@@ -361,9 +361,13 @@ For issues and questions, please open a GitHub issue.
 
 The machine intake routes are `GET /iclock/cdata`, `GET /iclock/getrequest`, and `POST /iclock/cdata?SN=<serial>&table=ATTLOG`. Point the device at the public staging origin plus `/iclock/cdata` only after confirming the staging version contains this route. In local development, use `node scripts/fake-machine.mjs http://127.0.0.1:3000 FAKE-0001 --twice`, add `--clock-offset-minutes=90 --live=4` for clock drift, and use `--backlog=20 --twice` for outage replay. Raw deliveries are retained byte-for-byte; parsed punches are unique by device, PIN, and device timestamp.
 
-Video uploads use `POST /api/videos` with the raw video body and `Content-Type: video/*`. The upload and playback-link minting routes, as well as job administration routes, require `x-ops-token` matching `OPS_TOKEN`. A successful response contains a five-minute signed play URL. Set `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION`, `S3_ACCESS_KEY_ID`, and `S3_SECRET_ACCESS_KEY`; create the bucket before the first upload. The shared byte quota defaults to 500 MiB.
+For browser uploads, call `POST /api/videos/upload-link` with `{ "contentType": "video/mp4", "sizeBytes": 12345 }`, then POST a multipart form to the returned `uploadUrl` using all returned `formFields` plus the file. The signed policy fixes the file type and byte range; complete the upload with `POST /api/videos/:uploadId/complete` so the service checks object metadata, file signature, quota reservation, and virus scan before making it available. Links expire after 10 minutes. Supported formats are MP4 and WebM, with a 50 MiB per-file maximum. Direct `POST /api/videos` raw-body upload remains available for service clients. Upload, completion, playback-link, and job administration routes require `x-ops-token` matching `OPS_TOKEN`; playback links expire after five minutes.
+
+Object storage uses `S3_ENDPOINT`, `S3_BUCKET`, and `S3_REGION`; on AWS, task roles provide credentials. The shared quota defaults to 500 MiB in the application and is set to 50 MiB in staging. Production upload is fail-closed unless `CLAMAV_HOST` points to a reachable ClamAV daemon (`CLAMAV_PORT` defaults to 3310). The staging environment does not yet have a scanner endpoint configured.
 
 Jobs are enqueued with `POST /api/jobs` using `{ "kind": "...", "payload": {} }`. The application registers `attendance.reprocess_raw_punch` and `storage.reconcile_quota` handlers at startup; add other handlers with `registerJob` when their behavior and external service credentials are defined. Failures retry with 5, 10, 20, 40, and then 80 second backoffs (capped at one hour) until `JOB_MAX_ATTEMPTS`; terminal errors appear at `GET /api/jobs/failed` and can be replayed at `POST /api/jobs/failed/:id/replay`. The ops-only HTML console is at `/ops/jobs/failed`.
+
+Payment events are added to the transactional outbox in the same database transaction as the payment row. The worker relays outbox rows idempotently into the durable jobs queue, so a restart cannot lose the hand-off. Each HTTP response includes `x-trace-id`; structured JSON request/error logs carry the same ID. Configure `ERROR_TRACKING_ENDPOINT` and its Secrets Manager token to forward failures to an HTTPS JSON event collector.
 
 Run `npm test` and `npm run test:isolation` before deployment. The latter includes explicit checks for the global operational tables and ops-token authorization. `scripts/protect-main.sh Majidsiddque/CRM` must be run by a GitHub administrator to make the `build` status a merge requirement; a workflow step by itself does not configure GitHub branch protection.
 
@@ -390,17 +394,12 @@ Phase 1 provides a standalone script (`scripts/send-whatsapp-test.mjs`) that sen
 4. **WhatsApp Business Account ID (WABA ID):** Located immediately next to **Phone number ID** on **WhatsApp → API Setup** (needed in later phases for template management and account configuration).
 5. **Add and Verify a Test Recipient:** Under **To** on **WhatsApp → API Setup**, click **Manage phone number list**, add your recipient phone number with country code, and enter the verification code sent to WhatsApp. Meta's test number can only message verified recipients in this list.
 
-### Configure `.env`
+### Configure the shared secret
 
-Copy `.env.example` to `.env` (never commit `.env`) and fill in the WhatsApp variables:
+Store `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEST_RECIPIENT`, `WHATSAPP_GRAPH_API_VERSION`, `WHATSAPP_TEST_TEMPLATE_NAME`, and `WHATSAPP_TEST_TEMPLATE_LANGUAGE` as JSON fields in AWS Secrets Manager at `crm-staging/whatsapp-credentials`. The backend also reads `META_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` from this secret. The local sender reads the JSON directly through the AWS SDK; `.env` contains only the secret name, never its value.
 
 ```env
-WHATSAPP_ACCESS_TOKEN=<meta_temporary_or_system_user_access_token>
-WHATSAPP_PHONE_NUMBER_ID=<numeric_phone_number_id>
-WHATSAPP_TEST_RECIPIENT=<international_number_with_country_code>
-WHATSAPP_GRAPH_API_VERSION=v27.0
-WHATSAPP_TEST_TEMPLATE_NAME=hello_world
-WHATSAPP_TEST_TEMPLATE_LANGUAGE=en_US
+WHATSAPP_SECRET_ID=crm-staging/whatsapp-credentials
 ```
 
 ### Run the Standalone Test Sender
@@ -409,7 +408,7 @@ WHATSAPP_TEST_TEMPLATE_LANGUAGE=en_US
 npm run whatsapp:test
 ```
 
-The script validates all environment variables locally, sends **one** `POST` request to `https://graph.facebook.com/{WHATSAPP_GRAPH_API_VERSION}/{WHATSAPP_PHONE_NUMBER_ID}/messages` with `Authorization: Bearer <WHATSAPP_ACCESS_TOKEN>`, and never retries automatically.
+The script loads credentials from Secrets Manager without printing them, validates the configuration, sends **one** `POST` request to Meta, and never retries automatically. The staging task role only receives read access to this secret. A secret version still must be populated in AWS before the experiment can send a message.
 
 ### Interpreting the Provider Response
 

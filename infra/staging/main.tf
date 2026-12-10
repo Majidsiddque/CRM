@@ -336,6 +336,10 @@ resource "aws_ecs_task_definition" "backend" {
         { name = "AUTH_ALLOWED_ORIGINS", value = join(",", var.auth_allowed_origins) },
         { name = "AUTH_JWT_ISSUER", value = var.auth_jwt_issuer },
         { name = "AUTH_JWT_AUDIENCE", value = var.auth_jwt_audience },
+        { name = "WHATSAPP_GRAPH_API_VERSION", value = var.whatsapp_graph_api_version },
+        { name = "ERROR_TRACKING_ENDPOINT", value = var.error_tracking_endpoint },
+        { name = "CLAMAV_HOST", value = var.clamav_host },
+        { name = "CLAMAV_PORT", value = "3310" },
       ]
       logConfiguration = {
         logDriver = "awslogs"
@@ -351,6 +355,22 @@ resource "aws_ecs_task_definition" "backend" {
         [{
           name      = "ATTENDANCE_DEVICE_TOKEN"
           valueFrom = aws_secretsmanager_secret.attendance_device_token.arn
+        }],
+        [{
+          name      = "WHATSAPP_ACCESS_TOKEN"
+          valueFrom = "${aws_secretsmanager_secret.whatsapp_credentials.arn}:WHATSAPP_ACCESS_TOKEN::"
+          }, {
+          name      = "WHATSAPP_PHONE_NUMBER_ID"
+          valueFrom = "${aws_secretsmanager_secret.whatsapp_credentials.arn}:WHATSAPP_PHONE_NUMBER_ID::"
+          }, {
+          name      = "WHATSAPP_WEBHOOK_VERIFY_TOKEN"
+          valueFrom = "${aws_secretsmanager_secret.whatsapp_credentials.arn}:WHATSAPP_WEBHOOK_VERIFY_TOKEN::"
+          }, {
+          name      = "META_APP_SECRET"
+          valueFrom = "${aws_secretsmanager_secret.whatsapp_credentials.arn}:META_APP_SECRET::"
+          }, {
+          name      = "ERROR_TRACKING_TOKEN"
+          valueFrom = aws_secretsmanager_secret.error_tracking_token.arn
         }],
         var.application_db_secret_arn != "" ? [{
           name      = "DATABASE_URL"
@@ -502,7 +522,7 @@ data "aws_iam_policy_document" "github_deploy" {
     resources = [aws_ecr_repository.backend.arn]
   }
   statement {
-    actions   = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition", "elasticloadbalancing:DescribeLoadBalancers"]
+    actions   = ["ecs:DescribeClusters", "ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition", "elasticloadbalancing:DescribeLoadBalancers"]
     resources = ["*"]
   }
   statement {
@@ -542,6 +562,8 @@ data "aws_iam_policy_document" "github_deploy" {
       aws_secretsmanager_secret.razorpay_key_id.arn,
       aws_secretsmanager_secret.razorpay_key_secret.arn,
       aws_secretsmanager_secret.razorpay_webhook_secret.arn,
+      aws_secretsmanager_secret.whatsapp_credentials.arn,
+      aws_secretsmanager_secret.error_tracking_token.arn,
     ]
   }
 }

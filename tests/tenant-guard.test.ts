@@ -55,6 +55,8 @@ const KNOWN_GAPS: Record<string, string> = {
   video_objects: 'add institute_id + RLS',
   jobs: 'add institute_id + RLS, or keep as ops-only with a written reason',
   failed_jobs: 'add institute_id + RLS, or keep as ops-only with a written reason',
+  outbox_events: 'global hand-off ledger; enqueue/dispatch is service-only and inspection is ops-only',
+  pending_video_uploads: 'global quota reservations; creation/completion is ops-only and records contain no institute rows',
 };
 
 const IGNORED_TABLES = ['schema_migrations', '_migrations', 'migrations'];

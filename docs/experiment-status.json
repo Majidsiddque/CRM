@@ -1,22 +1,40 @@
 {
+  "as_of": "2026-12-10",
   "experiments": [
     {
-      "name": "Attendance machine",
+      "name": "Payments",
       "verified": false,
-      "note": "Not rerun today. The deployed task definition has no attendance token configured, so the simulator scenarios were blocked; the physical machine remains untested.",
-      "evidence": ["docs/evidence/staging-attendance-2026-12-01.md", "docs/evidence/staging-attendance-2026-11-30.md"]
+      "verification_scope": "local synthetic webhook; historical staging evidence incomplete",
+      "note": "Local signature and duplicate webhook checks pass. Real TEST checkout over HTTPS has not been verified.",
+      "evidence": ["docs/evidence/local-verification-2026-12-10.md", "docs/evidence/staging-payments-2026-12-01.md"]
+    },
+    {
+      "name": "Attendance machine",
+      "verified": true,
+      "verification_scope": "local simulator only",
+      "hardware": {"arrived": false, "make": null, "model": null, "serial": null},
+      "note": "Local simulator passed duplicate, clock correction, outage retry, backlog replay, and authentication checks. No physical device has arrived; make/model/serial are unknown.",
+      "evidence": ["docs/evidence/local-attendance-e2e-2026-12-10.md", "docs/machine-setup.md"]
     },
     {
       "name": "Video and storage",
       "verified": false,
-      "note": "Not rerun today. Upload, playback, expiry, and quota checks are blocked because no approved deletion keys were supplied; no objects were deleted.",
-      "evidence": ["docs/evidence/local-verification-2026-12-01.md", "docs/evidence/staging-video-storage-2026-11-30.md"]
+      "verification_scope": "fake S3 tests; cloud experiment not run",
+      "note": "Fake S3 covers signed playback and quota. Upload-link policy, size/type/signature validation, quota reservations, and ClamAV integration are implemented; live S3 and virus scanning are not verified. Staging bucket is at quota.",
+      "evidence": ["tests/storage.test.ts", "docs/evidence/staging-current-health-2026-12-10.md"]
     },
     {
-      "name": "Payments",
-      "verified": true,
-      "note": "Today the deployed staging webhook returned HTTP 200 recorded, then HTTP 200 duplicate. The helper's database check was blocked by its local DB connection; real Razorpay checkout over HTTPS remains untested.",
-      "evidence": ["docs/evidence/staging-payments-2026-12-01.md"]
+      "name": "Messaging",
+      "verified": false,
+      "verification_scope": "code and local mocks only; no live Meta request",
+      "note": "WhatsApp sender, adapter and webhook verification are present. Shared Secrets Manager wiring is in Terraform/workflow; no credential values/secret version or recipient were available, so no real message was sent.",
+      "evidence": ["tests/whatsapp-script.test.ts", "tests/whatsapp-adapter.test.ts", "docs/REVIEW_CHECKPOINT_0.md"]
     }
-  ]
+  ],
+  "registrations": {
+    "status": "unverified",
+    "items": ["Telecom registration", "WhatsApp", "Razorpay", "Store accounts"],
+    "follow_ups_sent": false,
+    "reason": "No source submissions, acknowledgement evidence, owners, or recipient contacts were available."
+  }
 }

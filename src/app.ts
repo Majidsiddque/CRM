@@ -16,6 +16,8 @@ import {
   type AuthenticatedRequest,
 } from './auth/middleware.js';
 import { authRoutes, type AuthRoutesOptions } from './auth/routes.js';
+import { observabilityErrorHandler, requestObservability } from './observability.js';
+import { recordOutboxEvent } from './outbox.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -48,6 +50,7 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
   // client IP (for login rate limiting) and req.secure / req.protocol reflect
   // X-Forwarded-Proto: https when TLS terminates at the ALB.
   app.set('trust proxy', 1);
+  app.use(requestObservability());
 
   // Razorpay webhook. Must be registered BEFORE any JSON parser: the signature
   // is computed over the exact bytes Razorpay sent, so we need the raw body.
@@ -108,6 +111,15 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
              on conflict (razorpay_payment_id) do nothing`,
             [instituteId, pay.id, link?.id ?? null, pay.amount, pay.currency ?? 'INR', pay.status ?? 'captured'],
           );
+          if (inserted.rowCount === 1) {
+            await recordOutboxEvent(c, `payment.recorded:${pay.id}`, 'payment.recorded', {
+              paymentId: pay.id,
+              paymentLinkId: link?.id ?? null,
+              instituteId,
+              amountPaise: pay.amount,
+              currency: pay.currency ?? 'INR',
+            });
+          }
           await c.query('commit');
           return { newEvent: seen.rowCount === 1, newPayment: inserted.rowCount === 1 };
         });
@@ -596,6 +608,8 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
       }
     });
   }
+
+  app.use(observabilityErrorHandler);
 
   return app;
 }

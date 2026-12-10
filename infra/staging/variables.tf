@@ -150,6 +150,34 @@ variable "auth_jwt_audience" {
   description = "Expected JWT audience (aud) claim for staging authentication."
 }
 
+variable "whatsapp_phone_number_id" {
+  type        = string
+  default     = ""
+  description = "Meta WhatsApp Phone Number ID (identifier only; not a credential)."
+}
+
+variable "whatsapp_graph_api_version" {
+  type        = string
+  default     = "v27.0"
+  description = "Meta WhatsApp Cloud API version used by the messaging experiment."
+}
+
+variable "error_tracking_endpoint" {
+  type        = string
+  default     = ""
+  description = "HTTPS JSON event collector for request/error events. Empty disables external reporting while structured CloudWatch logs remain enabled."
+  validation {
+    condition     = var.error_tracking_endpoint == "" || can(regex("^https://", var.error_tracking_endpoint))
+    error_message = "error_tracking_endpoint must be empty or an HTTPS endpoint."
+  }
+}
+
+variable "clamav_host" {
+  type        = string
+  default     = ""
+  description = "Reachable ClamAV daemon hostname. Production uploads fail closed until configured."
+}
+
 variable "acm_certificate_arn" {
   type        = string
   description = "ARN of the ISSUED AWS Certificate Manager (ACM) certificate in the staging region for the HTTPS ALB listener."

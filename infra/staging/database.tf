@@ -134,6 +134,18 @@ resource "aws_secretsmanager_secret" "razorpay_webhook_secret" {
   recovery_window_in_days = 7
 }
 
+resource "aws_secretsmanager_secret" "whatsapp_credentials" {
+  name                    = "${var.name}/whatsapp-credentials"
+  description             = "Shared Meta WhatsApp Cloud API credentials and test configuration. Set JSON value in Secrets Manager after apply."
+  recovery_window_in_days = 7
+}
+
+resource "aws_secretsmanager_secret" "error_tracking_token" {
+  name                    = "${var.name}/error-tracking-token"
+  description             = "Bearer token for the configured structured error tracking endpoint; set after apply."
+  recovery_window_in_days = 7
+}
+
 data "aws_iam_policy_document" "backend_secrets" {
   statement {
     sid     = "ReadOnlyRuntimeSecrets"
@@ -147,6 +159,8 @@ data "aws_iam_policy_document" "backend_secrets" {
       aws_secretsmanager_secret.razorpay_key_id.arn,
       aws_secretsmanager_secret.razorpay_key_secret.arn,
       aws_secretsmanager_secret.razorpay_webhook_secret.arn,
+      aws_secretsmanager_secret.whatsapp_credentials.arn,
+      aws_secretsmanager_secret.error_tracking_token.arn,
     ]
   }
 }
