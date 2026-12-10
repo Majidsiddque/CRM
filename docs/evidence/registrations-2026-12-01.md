@@ -26,10 +26,8 @@ Result: the tracker retains `NEEDS INPUT`; each draft explicitly marks reference
 Repository-wide path-only search command:
 rg -l -i "(telecom|whatsapp|razorpay|store account).{0,120}(registration|reference|submission|owner|account)|(registration_or_account|reference_number|submitted_at|acknowledged_at)" . --glob "!**/.git/**" --glob "!**/node_modules/**" --glob "!**/.env*"
 Raw path results:
-.\CRM_INTEGRATION_AUDIT_REPORT.md
 .\db\migrations\002_whatsapp_messaging_tables.sql
 .\docs\AUTHENTICATION.md
-.\INTEGRATION_FIX_SUMMARY.md
 .\docs\payments-staging-checklist.md
 .\docs\registration-follow-up-drafts.md
 .\docs\evidence\registrations-2026-11-30.md

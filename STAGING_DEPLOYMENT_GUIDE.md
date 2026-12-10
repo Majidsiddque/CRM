@@ -11,7 +11,7 @@ Before starting deployment, ensure you have:
 - [ ] AWS account with appropriate permissions
 - [ ] ACM certificate created and **ISSUED** (not pending)
 - [ ] Domain/subdomain pointed to ALB (after first deploy)
-- [ ] All tests passing locally (see `INTEGRATION_FIX_SUMMARY.md`)
+- [ ] All tests passing locally (see `TESTING.md` for the isolated test database setup)
 
 ---
 

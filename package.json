@@ -19,7 +19,8 @@
     "db:migrate:dev": "docker compose up -d --wait && node --env-file-if-exists=.env scripts/run-migrations.mjs --dev-default",
     "db:seed": "docker compose exec -T db psql -U postgres -d postgres -f /docker-entrypoint-initdb.d/2-seed.sql",
     "db:psql": "docker compose exec db psql -U postgres -d postgres",
-    "whatsapp:test": "node --env-file-if-exists=.env scripts/send-whatsapp-test.mjs"
+    "whatsapp:test": "node --env-file-if-exists=.env scripts/send-whatsapp-test.mjs",
+    "attendance:simulator": "node --env-file-if-exists=.env scripts/fake-machine.mjs"
   },
   "keywords": [],
   "author": "",

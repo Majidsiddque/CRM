@@ -1,6 +1,8 @@
 # Attendance machine setup and debug sheet
 
-The physical machine has not arrived and its manufacturer/model, serial, and sample packet are unknown. The simulator is the current software stand-in. Menu names vary by make/model, so use these connection values in the device's ADMS/Push/Cloud Server settings when available; confirm against the device manual before saving.
+The physical machine has not arrived and its manufacturer/model, serial, and sample packet are unknown. The current stand-in is a runnable software simulator. To run it locally, put the same synthetic `ATTENDANCE_DEVICE_TOKEN` in `.env` that the API uses, start the CRM, then run `npm run attendance:simulator -- http://127.0.0.1:3000 FAKE-0001 --twice`. The simulator performs the device handshake and sends punches; options include `--clock-offset-minutes=90` and `--backlog=5`.
+
+For a physical machine later, menu names vary by make/model. Use these connection values in the device's ADMS/Push/Cloud Server settings when available; confirm them against the device manual before saving.
 
 | Machine field | Staging value |
 | --- | --- |

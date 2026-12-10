@@ -28,7 +28,7 @@
     - **No** database passwords, JWT signing keys, or `x-device-token` values were found in the inspected headers.
   - `docs/evidence/staging-attendance-no-token-2026-12-01.txt` contains the live staging ALB URL and documents the unauthenticated `HTTP 200 OK` acceptance.
   - `docs/evidence/local-verification-2026-12-06.md` contains a developer's local Windows path (`C:\Users\[REDACTED]\Downloads\...`).
-  - `infra/bootstrap/README.md` and `INFRASTRUCTURE_PUSH_SUMMARY.md` contain hardcoded AWS account ID, RDS endpoint, ALB DNS, and state lineage.
+  - `infra/bootstrap/README.md` contains an AWS account-specific Terraform state bucket name. A historical infrastructure summary with additional account and endpoint details has been removed.
 - **Safe remediation (requires explicit approval; do NOT rewrite Git history without team sign-off):**
   - Replace the raw 190 KB dumps in a dedicated cleanup PR with concise redacted summaries (redacting account ID, ALB DNS, public IPs, trace IDs, and local usernames). Keep history intact unless the repo owner explicitly approves a coordinated `git filter-repo` rewrite.
 

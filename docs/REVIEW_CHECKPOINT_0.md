@@ -10,7 +10,7 @@
 | Payments | Local signed/deduplicated webhook tests passed; historical staging replay evidence has a failed row-count assertion. | Local behavior demonstrated; live Razorpay TEST checkout over HTTPS remains unverified. |
 | Attendance | Local simulator passed duplicate, clock drift, outage resend, backlog replay and auth checks. | **No physical device exists in the project records; it has not arrived. Make, model and serial are unknown.** |
 | Video/storage | Fake-S3 upload, expiring playback link, and quota tests passed. New work adds temporary upload reservations, size/type/signature checks, meter, and ClamAV support. | Real cloud upload, expiry and scanning remain unverified; staging bucket is at the 50 MiB cap and no scanner endpoint is configured. |
-| Messaging | Sender, adapter and webhook code/tests exist. Sender supports Secrets Manager JSON loading. | No credentials/recipient were found, no secret version has been provisioned, and no real message was sent. |
+| Messaging | A local test send loaded its configuration from AWS Secrets Manager; Meta returned HTTP 200, and the user confirmed receiving the message. | Send-and-receive test passed. Delivery-status callbacks and incoming replies remain unverified because webhooks are not configured. Local secret is named `whatsapp`; staging expects `crm-staging/whatsapp-credentials`, which is absent. |
 
 ## Delivery controls
 
@@ -23,7 +23,7 @@
 ## Open actions
 
 1. Provision staging HTTPS: hostname, issued ACM certificate, allowed HTTPS origin, and runtime auth secrets.
-2. Populate `crm-staging/whatsapp-credentials` in AWS Secrets Manager with the Meta credentials and approved test recipient; configure the test recipient's consent and provider setup.
+2. Create the expected `crm-staging/whatsapp-credentials` secret in staging and configure the Meta webhook to confirm message delivery. The local test used a separately named secret; no credentials or message identifiers are recorded in this note.
 3. Provide source evidence, owners, submission references, and contacts for the four registration rows. Current status is unknown, and no follow-up has been sent.
 4. Configure and validate a reachable ClamAV service for staging. Current uploads fail closed until this is done.
 5. Configure an HTTPS `ERROR_TRACKING_ENDPOINT` and populate its token secret in staging.
