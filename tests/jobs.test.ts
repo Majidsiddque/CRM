@@ -144,6 +144,24 @@ describe('background job queue', () => {
     expect(marker.rows[0].replayed_at).toBeInstanceOf(Date);
   });
 
+  it('recovers a job abandoned mid-run by a crash or restart, but not one still within its lease', async () => {
+    const kind = `abandoned-${randomUUID()}`;
+    let runs = 0;
+    registerJob(kind, async () => { runs += 1; });
+    const job = await enqueueJob(pool, kind, { restart: true }) as { id: string };
+
+    // Simulate a worker that claimed the job and then died before finishing.
+    await pool.query("update jobs set status='running', attempts=1, updated_at=now() where id=$1", [job.id]);
+    expect(await runOneJob(pool, kind)).toBe(false); // still leased: must not run twice
+    expect(runs).toBe(0);
+
+    await pool.query("update jobs set updated_at=now() - interval '1 hour' where id=$1", [job.id]);
+    expect(await runOneJob(pool, kind)).toBe(true);
+    expect(runs).toBe(1);
+    const result = await pool.query('select status, attempts from jobs where id=$1', [job.id]);
+    expect(result.rows[0]).toEqual({ status: 'succeeded', attempts: 2 });
+  });
+
   it('runs a registered job successfully', async () => {
     const kind = `success-${randomUUID()}`;
     let received: unknown;
