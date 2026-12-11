@@ -10,7 +10,7 @@
 | Payments | Signature check, a duplicate webhook stored once, outbox hand-off. CI replays a duplicate webhook on every build. TEST keys accepted by Razorpay. | Real TEST checkout on staging | Staging HTTPS |
 | Attendance machine | Raw storage untouched, duplicate punch stored once, wrong clock corrected, backlog replayed (simulator) | Any real device | **No real machine exists**; make and model unknown |
 | Video and storage | Temporary upload link, size/type/signature checks, limit and usage meter, virus scan, expiring play link (fake S3) | Real S3 upload and scan on staging | Bucket full (50/50 MiB); no ClamAV on staging |
-| Messaging | One WhatsApp template sent and received (10 Dec); credentials in the shared secret store, none in code | Delivery-status webhook; sends after 10 Dec | Token expired; `META_APP_SECRET` missing |
+| Messaging | One WhatsApp template sent and received (10 Dec); credentials kept in GitHub `production` secrets and the server's `.env.production`, none in code | Delivery-status webhook; sends after 10 Dec | Token expired; `META_APP_SECRET` missing |
 
 Full note: `EXPERIMENT_RESULTS.md`.
 
@@ -38,8 +38,8 @@ Tracker: `REGISTRATIONS_TRACKER.csv`. Draft chase emails: `docs/registrations/fo
 
 ## Actions needed from reviewers
 
-1. **Staging domain:** give us a domain we control so we can issue the HTTPS certificate and run the full Terraform apply. This unblocks deploys and all staging experiments.
-2. **WhatsApp:** a permanent Meta System User token and `META_APP_SECRET`, put into `crm-staging/whatsapp-credentials`.
+1. **Hosting:** AWS staging was shut down on 11 Dec; hosting moves to a Hostinger VPS at `api.crm.deepshitech.online`. Buying the VPS and adding the DNS record unblocks all live experiments.
+2. **WhatsApp:** a permanent Meta System User token and `META_APP_SECRET`, saved as GitHub `production` environment secrets (see `docs/HOSTINGER_DEPLOYMENT.md`).
 3. **Registrations:** a reference number, owner and contact for each of the four items, so we can send the chase emails.
 4. **Repo owner:** run `scripts/protect-main.sh` to require the `build` check before merging.
 5. **Video bucket:** decide whether to delete the 3 test videos or raise the limit, and choose where ClamAV runs on staging.
