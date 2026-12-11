@@ -17,3 +17,7 @@ infra/**/*.plan
 infra/**/plan.txt
 infra/**/terraform.tfvars
 work/
+
+# Hostinger web hosting settings (database owner URL, generated secrets). Never commit.
+.env.hostinger*
+.neon
