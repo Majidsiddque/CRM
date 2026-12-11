@@ -117,10 +117,11 @@ jobs:
 
   # Deploys the backend to the staging copy, only from main, only after every
   # check above (including auth, messaging, ops, and isolation tests) has passed.
-  # Skipped cleanly until the repository variable AWS_ROLE_ARN exists.
+  # DISABLED: hosting moved to Hostinger (see deploy-hostinger.yml). To re-enable,
+  # set the repository variable ENABLE_AWS_DEPLOY=true (AWS_ROLE_ARN must also exist).
   deploy-staging:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.AWS_ROLE_ARN != ''
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.ENABLE_AWS_DEPLOY == 'true' && vars.AWS_ROLE_ARN != ''
     runs-on: ubuntu-latest
     concurrency:
       group: deploy-staging
