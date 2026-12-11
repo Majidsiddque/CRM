@@ -55,7 +55,6 @@ region = "ap-southeast-2"
 1. Copy the `backend "s3" { ... }` block from output
 2. Add it to `infra/staging/versions.tf`
 3. Run `terraform init -migrate-state` in `infra/staging/`
-4. Follow instructions in `STATE_MIGRATION_GUIDE.md`
 
 ## Important Notes
 
