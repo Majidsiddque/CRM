@@ -9,6 +9,7 @@ import { videoRoutes } from './storage.js';
 import { opsApi } from './ops-api.js';
 import { asInstitute as runAsInstitute } from './db/tenant.js';
 import { metaWebhookRoutes } from './messaging/webhooks/metaWebhook.js';
+import { getSiteConfig } from './siteConfig.js';
 import {
   requireAuth,
   requireOps,
@@ -180,6 +181,12 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
   app.get('/', (_req, res) => res.sendFile('crm.html', { root: 'public' }));
 
   app.get('/health', (_req, res) => res.json({ status: 'running' }));
+
+  // Public, non-secret page settings (e.g. the WhatsApp chat button number).
+  app.get('/api/site-config', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=300');
+    res.json(getSiteConfig());
+  });
 
   app.get('/ready', async (_req, res) => {
     try {
