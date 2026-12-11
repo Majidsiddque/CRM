@@ -1,0 +1,2 @@
+*.sh text eol=lf
+deploy/hostinger/Caddyfile text eol=lf

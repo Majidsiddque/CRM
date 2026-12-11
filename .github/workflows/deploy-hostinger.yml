@@ -1,0 +1,62 @@
+name: Deploy to Hostinger VPS
+
+# Deploys main to the VPS over SSH, only after "Build and Quality Checks"
+# (lint, types, full tests, data separation tests, Docker build) has passed.
+# Skipped until the repository variable HOSTINGER_HOST is set.
+# Setup: docs/HOSTINGER_DEPLOYMENT.md (section "Automatic deploys").
+
+on:
+  workflow_run:
+    workflows: ["Build and Quality Checks"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-hostinger
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      vars.HOSTINGER_HOST != '' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      HOST: ${{ vars.HOSTINGER_HOST }}
+      SSH_USER: ${{ vars.HOSTINGER_USER || 'deploy' }}
+      APP_DIR: ${{ vars.HOSTINGER_APP_DIR || '/opt/crm' }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.HOSTINGER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.HOSTINGER_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [ -n "$SSH_KEY" ] || { echo "::error::Secret HOSTINGER_SSH_KEY is not set"; exit 1; }
+          [ -n "$KNOWN_HOSTS" ] || { echo "::error::Secret HOSTINGER_KNOWN_HOSTS is not set (output of: ssh-keyscan -t ed25519 <host>)"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy commit on the VPS
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected commit id"; exit 1; }
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$HOST" \
+            "set -euo pipefail; cd '$APP_DIR'; git fetch --quiet origin main; git checkout --quiet --detach '$SHA'; ./deploy/hostinger/deploy.sh"
+
+      - name: Check the public site
+        run: |
+          set -euo pipefail
+          DOMAIN="${{ vars.HOSTINGER_DOMAIN }}"
+          if [ -z "$DOMAIN" ]; then echo "HOSTINGER_DOMAIN not set; skipping public check."; exit 0; fi
+          curl --fail --silent --show-error --retry 10 --retry-delay 6 --retry-all-errors "https://$DOMAIN/ready" | tee ready.json
+          grep -q '"database":"available"' ready.json
