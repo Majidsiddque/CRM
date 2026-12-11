@@ -1,34 +1,45 @@
-# Review Checkpoint 0 — CRM experiments and delivery
+# Review Checkpoint 0 — experiments and registrations
 
-**Date:** 10 December 2026  
-**Status:** Review material prepared; external confirmations and staging prerequisites remain open.
+**Date:** 11 December 2026
+**Decision asked of reviewers:** accept the four experiments as proven in automated tests, and approve the three unblocking actions at the end so they can be proven on staging.
 
-## Experiment outcomes
+## Experiment results
 
-| Area | Evidence | Checkpoint result |
+| Experiment | Proven | Not yet proven | Blocker |
+|---|---|---|---|
+| Payments | Signature check, a duplicate webhook stored once, outbox hand-off. CI replays a duplicate webhook on every build. TEST keys accepted by Razorpay. | Real TEST checkout on staging | Staging HTTPS |
+| Attendance machine | Raw storage untouched, duplicate punch stored once, wrong clock corrected, backlog replayed (simulator) | Any real device | **No real machine exists**; make and model unknown |
+| Video and storage | Temporary upload link, size/type/signature checks, limit and usage meter, virus scan, expiring play link (fake S3) | Real S3 upload and scan on staging | Bucket full (50/50 MiB); no ClamAV on staging |
+| Messaging | One WhatsApp template sent and received (10 Dec); credentials in the shared secret store, none in code | Delivery-status webhook; sends after 10 Dec | Token expired; `META_APP_SECRET` missing |
+
+Full note: `EXPERIMENT_RESULTS.md`.
+
+## Registrations status
+
+| Item | Real status (checked 11 Dec) | Chased? |
 |---|---|---|
-| Payments | Local signed/deduplicated webhook tests passed; historical staging replay evidence has a failed row-count assertion. | Local behavior demonstrated; live Razorpay TEST checkout over HTTPS remains unverified. |
-| Attendance | Local simulator passed duplicate, clock drift, outage resend, backlog replay and auth checks. | **No physical device exists in the project records; it has not arrived. Make, model and serial are unknown.** |
-| Video/storage | Fake-S3 upload, expiring playback link, and quota tests passed. New work adds temporary upload reservations, size/type/signature checks, meter, and ClamAV support. | Real cloud upload, expiry and scanning remain unverified; staging bucket is at the 50 MiB cap and no scanner endpoint is configured. |
-| Messaging | A local test send loaded its configuration from AWS Secrets Manager; Meta returned HTTP 200, and the user confirmed receiving the message. | Send-and-receive test passed. Delivery-status callbacks and incoming replies remain unverified because webhooks are not configured. Local secret is named `whatsapp`; staging expects `crm-staging/whatsapp-credentials`, which is absent. |
+| Telecom registration | Unknown: no provider, reference or contact on record | No: no recipient |
+| WhatsApp | Account exists and works for testing; production/business verification unreadable (token expired) | No: no WABA ID or contact |
+| Razorpay | Account exists in **TEST mode** only; live activation not evidenced | No: no merchant ID or contact |
+| Store accounts | Unknown: no store names or references on record | No: no recipient |
 
-## Delivery controls
+Tracker: `REGISTRATIONS_TRACKER.csv`. Draft chase emails: `docs/registrations/followups/`.
 
-- CI runs `npm run test:isolation` as a named required build step. This detects institute-to-institute access regressions in the tested paths. The check is not enforced as a GitHub branch-protection rule because the connected account lacks repository-admin permissions.
-- Jobs use increasing retry waits and a failed-job ledger/replay route. Payment outbox events are committed with their payment record and relayed idempotently into the jobs queue.
-- HTTP responses and structured request logs carry `x-trace-id`; a configured `ERROR_TRACKING_ENDPOINT` receives error events. The local collector test passed; no endpoint/token is configured in staging.
-- Storage upload reservations enforce quota before issuing a signed POST policy. Upload completion verifies content type, exact length and file signature, then requires a ClamAV scan in production.
-- Local verification on Node 24.22.3 passed: lint, typecheck, build, and `npm run test:all` (434 tests across 37 files, including isolation). Authentication now uses the real Argon2id package; the SHA-256 mock has been removed. Use Node 22 or later locally because Node 20 is below the supported runtime for native Argon2. Terraform formatting passed; `terraform validate` failed because the installed AWS provider plugin crashed before returning its schema.
+## Engineering controls in place
 
-## Open actions
+- **Data separation:** CI runs the isolation tests on every PR and push. A deliberately added leak failed the build (PR #15, 43 failing tests). Blocking the *merge* of a failing PR still needs a repo admin to turn on branch protection.
+- **Logs and errors:** every request gets an `x-trace-id` and one structured JSON log line. Server errors, failed jobs, worker errors and process crashes are sent to `ERROR_TRACKING_ENDPOINT`. No collector is configured on staging yet.
+- **Jobs and outbox:**
+  - Retry waits double each time (5 s, 10 s, 20 s, …, capped at 1 hour).
+  - Jobs that run out of retries go to the `failed_jobs` table, where `/ops/jobs/failed` lists them and `POST /api/jobs/failed/:id/replay` replays one.
+  - Payment events are saved in the same transaction as the payment (the outbox), so they survive a restart.
+  - Jobs abandoned mid-run by a restart are picked up again after their lease expires (new this week).
+- **Storage:** temporary upload links, type/size/signature checks, storage limit, usage meter, ClamAV scan that refuses uploads if the scanner is unavailable.
 
-1. Provision staging HTTPS: hostname, issued ACM certificate, allowed HTTPS origin, and runtime auth secrets.
-2. Create the expected `crm-staging/whatsapp-credentials` secret in staging and configure the Meta webhook to confirm message delivery. The local test used a separately named secret; no credentials or message identifiers are recorded in this note.
-3. Provide source evidence, owners, submission references, and contacts for the four registration rows. Current status is unknown, and no follow-up has been sent.
-4. Configure and validate a reachable ClamAV service for staging. Current uploads fail closed until this is done.
-5. Configure an HTTPS `ERROR_TRACKING_ENDPOINT` and populate its token secret in staging.
-6. Confirm whether to raise the video quota or explicitly authorize removal of existing staging objects before the cloud experiment.
-7. Ask a repository admin to require the `build` check on protected branches.
-8. After staging authentication configuration and HTTPS are ready, deploy and verify the updated backend; the Argon2id implementation is now in place.
+## Actions needed from reviewers
 
-Full narrative: `EXPERIMENT_RESULTS.md`. Tracker: `REGISTRATIONS_TRACKER.csv`.
+1. **Staging domain:** give us a domain we control so we can issue the HTTPS certificate and run the full Terraform apply. This unblocks deploys and all staging experiments.
+2. **WhatsApp:** a permanent Meta System User token and `META_APP_SECRET`, put into `crm-staging/whatsapp-credentials`.
+3. **Registrations:** a reference number, owner and contact for each of the four items, so we can send the chase emails.
+4. **Repo owner:** run `scripts/protect-main.sh` to require the `build` check before merging.
+5. **Video bucket:** decide whether to delete the 3 test videos or raise the limit, and choose where ClamAV runs on staging.
