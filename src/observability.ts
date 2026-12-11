@@ -43,7 +43,31 @@ export const observabilityErrorHandler: ErrorRequestHandler = (err, req, res, _n
   res.status(status >= 400 && status <= 599 ? status : 500).json({ error: 'request failed', traceId });
 };
 
-async function reportError(event: Record<string, unknown>): Promise<void> {
+/** Writes one structured JSON log line (stdout for info/warn, stderr for error). */
+export function logEvent(level: 'info' | 'warn' | 'error', event: string, fields: Record<string, unknown> = {}): void {
+  const line = `${JSON.stringify({ timestamp: new Date().toISOString(), level, event, ...fields })}\n`;
+  if (level === 'error') process.stderr.write(line); else process.stdout.write(line);
+}
+
+/**
+ * Reports crashes outside HTTP requests (unhandled promise rejections and
+ * uncaught exceptions) to the error tracker. An uncaught exception still
+ * terminates the process after reporting so ECS replaces the task.
+ */
+export function installProcessErrorTracking(): void {
+  process.on('unhandledRejection', (reason) => {
+    const error = reason instanceof Error ? reason : new Error(String(reason));
+    logEvent('error', 'process.unhandled_rejection', { name: error.name, message: error.message });
+    void reportError({ event: 'process.unhandled_rejection', name: error.name, message: error.message });
+  });
+  process.on('uncaughtException', (error) => {
+    logEvent('error', 'process.uncaught_exception', { name: error.name, message: error.message });
+    void reportError({ event: 'process.uncaught_exception', name: error.name, message: error.message })
+      .finally(() => process.exit(1));
+  });
+}
+
+export async function reportError(event: Record<string, unknown>): Promise<void> {
   const endpoint = process.env.ERROR_TRACKING_ENDPOINT?.trim();
   if (!endpoint) return;
   const token = process.env.ERROR_TRACKING_TOKEN;

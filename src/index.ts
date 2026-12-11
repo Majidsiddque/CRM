@@ -6,6 +6,9 @@ import { startAuthLockoutCleanup } from './auth/lockoutCleanup.js';
 import { getLockoutHmacConfig } from './auth/lockoutConfig.js';
 import { startJobWorker } from './jobs.js';
 import { registerApplicationJobs } from './application-jobs.js';
+import { installProcessErrorTracking } from './observability.js';
+
+installProcessErrorTracking();
 
 const caPath = process.env.RDS_CA_CERT_PATH;
 const pool = new pg.Pool({

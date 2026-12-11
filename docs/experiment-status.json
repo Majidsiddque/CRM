@@ -1,40 +1,45 @@
 {
-  "as_of": "2026-12-10",
+  "as_of": "2026-12-11",
   "experiments": [
     {
       "name": "Payments",
       "verified": false,
-      "verification_scope": "local synthetic webhook; historical staging evidence incomplete",
-      "note": "Local signature and duplicate webhook checks pass. Real TEST checkout over HTTPS has not been verified.",
-      "evidence": ["docs/evidence/local-verification-2026-12-10.md", "docs/evidence/staging-payments-2026-12-01.md"]
+      "verification_scope": "local and CI tests; Razorpay TEST keys accepted by the API",
+      "note": "Signature verification, duplicate webhook stored once, and outbox hand-off pass in CI. Real TEST checkout over staging HTTPS not done.",
+      "evidence": ["docs/evidence/checkpoint0-verification-2026-12-11.md", "docs/evidence/local-verification-2026-12-10.md"]
     },
     {
       "name": "Attendance machine",
       "verified": true,
       "verification_scope": "local simulator only",
       "hardware": {"arrived": false, "make": null, "model": null, "serial": null},
-      "note": "Local simulator passed duplicate, clock correction, outage retry, backlog replay, and authentication checks. No physical device has arrived; make/model/serial are unknown.",
-      "evidence": ["docs/evidence/local-attendance-e2e-2026-12-10.md", "docs/machine-setup.md"]
+      "note": "Simulator passed duplicate, clock correction, outage retry and backlog replay. Staging logs contain only FAKE-/CI- serials; no real device has ever connected.",
+      "evidence": ["docs/evidence/local-attendance-e2e-2026-12-10.md", "docs/evidence/checkpoint0-verification-2026-12-11.md"]
     },
     {
       "name": "Video and storage",
       "verified": false,
       "verification_scope": "fake S3 tests; cloud experiment not run",
-      "note": "Fake S3 covers signed playback and quota. Upload-link policy, size/type/signature validation, quota reservations, and ClamAV integration are implemented; live S3 and virus scanning are not verified. Staging bucket is at quota.",
-      "evidence": ["tests/storage.test.ts", "docs/evidence/staging-current-health-2026-12-10.md"]
+      "note": "Upload links, size/type/signature checks, quota, usage meter, ClamAV scan and expiring play links pass against fake S3. Staging bucket is full (50/50 MiB) and has no ClamAV endpoint.",
+      "evidence": ["tests/storage.test.ts", "tests/virus-scan.test.ts", "docs/evidence/staging-current-health-2026-12-10.md"]
     },
     {
       "name": "Messaging",
-      "verified": false,
-      "verification_scope": "code and local mocks only; no live Meta request",
-      "note": "WhatsApp sender, adapter and webhook verification are present. Shared Secrets Manager wiring is in Terraform/workflow; no credential values/secret version or recipient were available, so no real message was sent.",
-      "evidence": ["tests/whatsapp-script.test.ts", "tests/whatsapp-adapter.test.ts", "docs/REVIEW_CHECKPOINT_0.md"]
+      "verified": true,
+      "verification_scope": "one live template send on 2026-12-10, user-confirmed receipt",
+      "note": "Credentials now in crm-staging/whatsapp-credentials (no secrets in code). Access token expired 2026-12-10; META_APP_SECRET and delivery webhooks not configured.",
+      "evidence": ["docs/evidence/checkpoint0-verification-2026-12-11.md"]
     }
   ],
   "registrations": {
-    "status": "unverified",
-    "items": ["Telecom registration", "WhatsApp", "Razorpay", "Store accounts"],
+    "status": "partially verified",
+    "items": {
+      "Telecom registration": "unknown - no source record",
+      "WhatsApp": "account exists (test use); production verification unreadable - token expired",
+      "Razorpay": "account exists in TEST mode; live activation not evidenced",
+      "Store accounts": "unknown - no source record"
+    },
     "follow_ups_sent": false,
-    "reason": "No source submissions, acknowledgement evidence, owners, or recipient contacts were available."
+    "reason": "No reference numbers or recipient contacts exist for any item."
   }
 }

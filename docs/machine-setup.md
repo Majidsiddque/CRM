@@ -1,6 +1,6 @@
 # Attendance machine setup and debug sheet
 
-The physical machine has not arrived and its manufacturer/model, serial, and sample packet are unknown. The current stand-in is a runnable software simulator. To run it locally, put the same synthetic `ATTENDANCE_DEVICE_TOKEN` in `.env` that the API uses, start the CRM, then run `npm run attendance:simulator -- http://127.0.0.1:3000 FAKE-0001 --twice`. The simulator performs the device handshake and sends punches; options include `--clock-offset-minutes=90` and `--backlog=5`.
+**Confirmed 11 December 2026: no real attendance machine exists yet.** Every device that has ever contacted staging (all CloudWatch logs still retained) used a simulator or CI serial (`FAKE-…`, `CI-…`). The manufacturer/model, serial, and sample packet are unknown. The current stand-in is a runnable software simulator. To run it locally, put the same synthetic `ATTENDANCE_DEVICE_TOKEN` in `.env` that the API uses, start the CRM, then run `npm run attendance:simulator -- http://127.0.0.1:3000 FAKE-0001 --twice`. The simulator performs the device handshake and sends punches; options include `--clock-offset-minutes=90` and `--backlog=5`.
 
 For a physical machine later, menu names vary by make/model. Use these connection values in the device's ADMS/Push/Cloud Server settings when available; confirm them against the device manual before saving.
 
