@@ -394,13 +394,13 @@ Phase 1 provides a standalone script (`scripts/send-whatsapp-test.mjs`) that sen
 4. **WhatsApp Business Account ID (WABA ID):** Located immediately next to **Phone number ID** on **WhatsApp → API Setup** (needed in later phases for template management and account configuration).
 5. **Add and Verify a Test Recipient:** Under **To** on **WhatsApp → API Setup**, click **Manage phone number list**, add your recipient phone number with country code, and enter the verification code sent to WhatsApp. Meta's test number can only message verified recipients in this list.
 
-### Configure the shared secret
+### Where the credentials live
 
-Store `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_TEST_RECIPIENT`, `WHATSAPP_GRAPH_API_VERSION`, `WHATSAPP_TEST_TEMPLATE_NAME`, and `WHATSAPP_TEST_TEMPLATE_LANGUAGE` as JSON fields in AWS Secrets Manager at `crm-staging/whatsapp-credentials`. The backend also reads `META_APP_SECRET` and `WHATSAPP_WEBHOOK_VERIFY_TOKEN` from this secret. The local sender reads the JSON directly through the AWS SDK; `.env` contains only the secret name, never its value.
+No WhatsApp key or token is ever written in the code or committed to git.
 
-```env
-WHATSAPP_SECRET_ID=crm-staging/whatsapp-credentials
-```
+- **Master copy:** GitHub repo → **Settings → Environments → production → Environment secrets**: `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `META_APP_SECRET`.
+- **Server copy:** `/opt/crm/.env.production` on the Hostinger VPS (permissions 600). Each deploy copies the GitHub secrets that are set into this file before restarting the app (`deploy/hostinger/set-env.sh`).
+- **Your computer (test sender only):** your own git-ignored `.env`, using the names in `.env.example` plus `WHATSAPP_TEST_RECIPIENT`.
 
 ### Run the Standalone Test Sender
 
@@ -408,7 +408,7 @@ WHATSAPP_SECRET_ID=crm-staging/whatsapp-credentials
 npm run whatsapp:test
 ```
 
-The script loads credentials from Secrets Manager without printing them, validates the configuration, sends **one** `POST` request to Meta, and never retries automatically. The staging task role only receives read access to this secret. A secret version still must be populated in AWS before the experiment can send a message.
+The script reads credentials from environment variables without printing them, validates the configuration, sends **one** `POST` request to Meta, and never retries automatically.
 
 ### Interpreting the Provider Response
 

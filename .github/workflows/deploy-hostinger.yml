@@ -46,12 +46,41 @@ jobs:
           chmod 600 ~/.ssh/id_deploy
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
 
-      - name: Deploy commit on the VPS
+      - name: Check out the commit on the VPS
         run: |
           set -euo pipefail
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Unexpected commit id"; exit 1; }
           ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$HOST" \
-            "set -euo pipefail; cd '$APP_DIR'; git fetch --quiet origin main; git checkout --quiet --detach '$SHA'; ./deploy/hostinger/deploy.sh"
+            "set -euo pipefail; cd '$APP_DIR'; git fetch --quiet origin main; git checkout --quiet --detach '$SHA'"
+
+      # GitHub "production" environment secrets are the master copy of the
+      # WhatsApp credentials; .env.production on the VPS is the copy the app reads.
+      # Values travel over SSH standard input, never on a command line.
+      - name: Copy WhatsApp secrets into the server settings file
+        env:
+          WHATSAPP_ACCESS_TOKEN: ${{ secrets.WHATSAPP_ACCESS_TOKEN }}
+          WHATSAPP_PHONE_NUMBER_ID: ${{ secrets.WHATSAPP_PHONE_NUMBER_ID }}
+          WHATSAPP_WEBHOOK_VERIFY_TOKEN: ${{ secrets.WHATSAPP_WEBHOOK_VERIFY_TOKEN }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+        run: |
+          set -euo pipefail
+          lines=""
+          for key in WHATSAPP_ACCESS_TOKEN WHATSAPP_PHONE_NUMBER_ID WHATSAPP_WEBHOOK_VERIFY_TOKEN META_APP_SECRET; do
+            value="${!key}"
+            [ -n "$value" ] && lines+="$key=$value"$'\n'
+          done
+          if [ -z "$lines" ]; then
+            echo "No WhatsApp secrets set in GitHub; server settings left unchanged."
+            exit 0
+          fi
+          printf '%s' "$lines" | ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$HOST" \
+            "cd '$APP_DIR' && ./deploy/hostinger/set-env.sh"
+
+      - name: Deploy commit on the VPS
+        run: |
+          set -euo pipefail
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes -o BatchMode=yes "$SSH_USER@$HOST" \
+            "set -euo pipefail; cd '$APP_DIR'; ./deploy/hostinger/deploy.sh"
 
       - name: Check the public site
         run: |

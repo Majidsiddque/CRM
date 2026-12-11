@@ -77,6 +77,14 @@ It asks for the password; the password is never shown or saved in shell history.
 ### 7. Check it
 Open `https://crm.yourdomain.com`. `https://crm.yourdomain.com/ready` should show `"database":"available"`.
 
+## WhatsApp credentials
+
+Never put these in the code or in a committed file.
+
+- **Master copy:** GitHub repo → **Settings → Environments → production → Environment secrets**. Add `WHATSAPP_ACCESS_TOKEN` (a permanent System User token, not the 24-hour test token), `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (make one with `openssl rand -hex 32`) and `META_APP_SECRET`.
+- **Server copy:** `.env.production`. Each automatic deploy copies the secrets that are set into this file with `deploy/hostinger/set-env.sh`, before restarting the app. A secret left empty in GitHub leaves the server's value unchanged.
+- **Without automatic deploys:** type the values into `.env.production` with `nano`, then run `./deploy/hostinger/deploy.sh`.
+
 ## Connect outside services
 
 | Service | Where | Value |
