@@ -27,7 +27,7 @@
       "name": "Messaging",
       "verified": true,
       "verification_scope": "one live template send on 2026-12-10, user-confirmed receipt",
-      "note": "Credentials now in crm-staging/whatsapp-credentials (no secrets in code). Access token expired 2026-12-10; META_APP_SECRET and delivery webhooks not configured.",
+      "note": "Credentials belong in GitHub production environment secrets, copied to the Hostinger .env.production on deploy (no secrets in code; AWS secret store deleted). Access token expired 2026-12-10; META_APP_SECRET and delivery webhooks not configured.",
       "evidence": ["docs/evidence/checkpoint0-verification-2026-12-11.md"]
     }
   ],
