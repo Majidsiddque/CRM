@@ -67,6 +67,7 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'GET /pay': 'public payment page',
   'GET /health': 'health check',
   'GET /ready': 'readiness check',
+  'GET /api/site-config': 'non-secret page settings (WhatsApp chat number); reads no database rows',
   'GET /ops': 'static page; its data calls need x-ops-token',
   'GET /ops/jobs/failed': 'static page; its data calls need x-ops-token',
   'POST /api/auth/login': 'login flow (own checks + rate limit)',
