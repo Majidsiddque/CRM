@@ -10,7 +10,6 @@
 import { setTimeout, clearTimeout } from 'node:timers';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { GetSecretValueCommand, SecretsManagerClient } from '@aws-sdk/client-secrets-manager';
 
 export const DEFAULT_GRAPH_API_VERSION = 'v27.0';
 export const DEFAULT_TEMPLATE_NAME = 'hello_world';
@@ -409,30 +408,5 @@ const isDirectExecution =
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 
 if (isDirectExecution) {
-  let env = process.env;
-  let secretLoadFailed = false;
-  const secretId = process.env.WHATSAPP_SECRET_ID?.trim();
-  if (secretId) {
-    const client = new SecretsManagerClient({ region: process.env.AWS_REGION ?? 'ap-southeast-2' });
-    try {
-      const result = await client.send(new GetSecretValueCommand({ SecretId: secretId }));
-      if (!result.SecretString) throw new Error('messaging secret has no text value');
-      const shared = JSON.parse(result.SecretString);
-      env = {
-        ...process.env,
-        WHATSAPP_ACCESS_TOKEN: shared.WHATSAPP_ACCESS_TOKEN,
-        WHATSAPP_PHONE_NUMBER_ID: shared.WHATSAPP_PHONE_NUMBER_ID,
-        WHATSAPP_TEST_RECIPIENT: shared.WHATSAPP_TEST_RECIPIENT,
-        WHATSAPP_GRAPH_API_VERSION: shared.WHATSAPP_GRAPH_API_VERSION,
-        WHATSAPP_TEST_TEMPLATE_NAME: shared.WHATSAPP_TEST_TEMPLATE_NAME,
-        WHATSAPP_TEST_TEMPLATE_LANGUAGE: shared.WHATSAPP_TEST_TEMPLATE_LANGUAGE,
-      };
-    } catch {
-      console.error('Unable to load WhatsApp test configuration from AWS Secrets Manager.');
-      secretLoadFailed = true;
-    } finally {
-      client.destroy();
-    }
-  }
-  process.exitCode = secretLoadFailed ? 1 : await runCli({ env });
+  process.exitCode = await runCli({ env: process.env });
 }
