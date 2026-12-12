@@ -55,7 +55,8 @@ A production-ready multi-tenant CRM system with secure payment processing and co
    > **Port separation:** Local development PostgreSQL runs on `127.0.0.1:55432` (`postgres`). Port `55433` is reserved exclusively for disposable `crm_test` automated test containers (see [TESTING.md](TESTING.md)).
 
 3. **Open the CRM** in your browser:
-   - CRM Application: http://localhost:3000
+   - Clientory website (public): http://localhost:3000 and http://localhost:3000/coaching
+   - CRM Application (login): http://localhost:3000/app (also /login)
    - Blank Layout Shell (design tokens only): http://localhost:3000/layout.html
    - **Payment Page: http://localhost:3000/pay** 💳
    - **Security Demo: http://localhost:3000/security-demo.html** ⭐
@@ -85,7 +86,11 @@ npm run build
 
 ## Using the CRM
 
-After starting the development server (`npm run dev`), open http://localhost:3000 in your browser.
+After starting the development server (`npm run dev`), open http://localhost:3000/app in your browser. The root URL http://localhost:3000 is the public Clientory website; its **Login** buttons lead to /app.
+
+### Website enquiries
+
+The website's "Get a demo call" and "Try for free" forms post to `POST /api/website/enquiries` (validated, honeypot, 5 per IP per 10 minutes) and are saved in the `website_enquiries` table (migration 015). See them in the **Website enquiries** table at `/ops` (needs the ops token) or via `GET /api/ops/enquiries`. Site files: `public/home.html`, `public/coaching.html`, `public/assets/`.
 
 ### 🔒 Security Demo Page
 
