@@ -71,6 +71,10 @@ beforeAll(async () => {
   });
   const plan = (await apiCall('GET', `/api/students/${student.id}`)).fee_plans[0];
   const pay = await apiCall('POST', '/api/fee-payments', { student_id: student.id, fee_plan_id: plan.id, amount_paise: 40_000, mode: 'UPI', reference: XSS, notes: XSS2 });
+  await apiCall('PATCH', `/api/students/${student.id}`, { attendance_pin: `9${Date.now().toString().slice(-7)}` });
+  await apiCall('PUT', '/api/attendance', { marks: [{ student_id: student.id, status: 'Late', note: XSS }] });
+  await apiCall('POST', '/api/attendance/devices', { serial: `UI${tag}`.toUpperCase(), name: XSS });
+  await apiCall('POST', '/api/tasks', { title: `${XSS} task ${tag}`, notes: XSS2, lead_id: lead.id, assigned_to: admin.userId, due_date: '2026-01-01' });
   Object.assign(seeded, { course: course.id, lead: lead.id, student: student.id, payment: pay.id });
 
   document.body.innerHTML = '<nav id="nav"></nav><div id="page-head"></div><main id="view" tabindex="-1"></main><div id="toast"></div>';
@@ -167,6 +171,10 @@ describe('every screen renders hostile data as text', () => {
     ['#/courses', 'Courses'],
     ['#/fees', 'Fees'],
     ['#/fees?tab=payments', 'Fees'],
+    ['#/attendance', 'Attendance'],
+    ['#/tasks', 'Tasks'],
+    ['#/tasks?who=all&view=all', 'Tasks'],
+    ['#/team', 'Team'],
   ])('%s', async (hash, title) => {
     await open(hash, title);
     assertInert(hash);
@@ -252,4 +260,31 @@ describe('main flows through the forms', () => {
     const s = (await apiCall('GET', `/api/students?search=${encodeURIComponent(name)}`)).rows[0];
     expect(s).toMatchObject({ status: 'Active', balance_paise: 1_800_000 });
   });
+  it('marks attendance in the register and adds a task', async () => {
+    const name = `Register Kid ${tag}`;
+    const kid = await apiCall('POST', '/api/students', { name, status: 'Active' });
+    await open('#/attendance', 'Attendance');
+    const row = await waitFor(() => Array.from(view().querySelectorAll('.register li')).find((li) => li.textContent?.includes(name)), 'register row');
+    (row.querySelector('button[data-v="Absent"]') as HTMLButtonElement).click();
+    expect(row.querySelector('button[data-v="Absent"]')?.getAttribute('aria-pressed')).toBe('true');
+    clickButton(document.getElementById('page-head')!, 'Save attendance (1)');
+    let marked = null;
+    for (let i = 0; i < 100 && !marked; i++) {
+      await sleep(30);
+      const day = await apiCall('GET', '/api/attendance');
+      marked = day.rows.find((r: { id: string; status: string }) => r.id === kid.id && r.status === 'Absent') ?? null;
+    }
+    expect(marked).toBeTruthy();
+
+    await open('#/tasks', 'Tasks');
+    clickButton(document.getElementById('page-head')!, 'Add task');
+    const dlg = await dialog();
+    fill(dlg, 'title', `Ring parents of ${name}`);
+    fill(dlg, 'priority', 'High');
+    await submit(dlg);
+    await waitFor(() => view().textContent?.includes(`Ring parents of ${name}`), 'task in list');
+    const box = Array.from(view().querySelectorAll('.task')).find((li) => li.textContent?.includes(name))!.querySelector('input') as HTMLInputElement;
+    box.click();
+    await waitFor(() => !view().textContent?.includes(`Ring parents of ${name}`), 'task to leave the open list');
+  }, 30_000);
 });

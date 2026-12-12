@@ -1,6 +1,7 @@
 import { api } from '../api.js';
 import { openLeadForm, openStudentForm, pickStudentThenPay, statusTone } from '../forms.js';
 import { badge, bars, button, columns, date, empty, h, money, moneyShort, relDay, stat } from '../ui.js';
+import { taskRow } from './tasks.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -34,6 +35,10 @@ export async function dashboardView(ctx) {
       h('b', { class: 'amount' }, money(p.amount_paise)))))
     : empty('No payments yet', 'Payments you record show up here.');
 
+  const myTasks = d.my_tasks.length
+    ? h('ul', { class: 'task-list' }, d.my_tasks.map((t) => taskRow(ctx, { ...t, assigned_to_name: 'me', lead_id: null, student_id: null }, () => ctx.refresh(), { showLink: false })))
+    : empty('Nothing assigned to you', d.tasks.due ? `${d.tasks.due} team tasks are due.` : 'Tasks you are given show up here.');
+
   const latest = d.latest_students.length
     ? h('ul', { class: 'list' }, d.latest_students.map((s) => h('li', null,
       h('a', { href: `#/students/${s.id}`, class: 'list-main' }, h('b', null, s.name), h('small', null, [s.course, date(s.joined)].filter(Boolean).join(' · '))),
@@ -49,10 +54,12 @@ export async function dashboardView(ctx) {
       stat('Fees outstanding', money(d.outstanding_paise), d.overdue_paise ? `${money(d.overdue_paise)} overdue` : 'Nothing overdue', d.overdue_paise ? 'bad' : ''),
       stat('Open leads', String(d.open_leads), `${d.leads_this_month} new this month`),
       stat('Follow-ups due', String(d.follow_ups_due), 'today and overdue', d.follow_ups_due ? 'warn' : ''),
-      stat('Active students', String(d.active_students), `${d.total_students} in total`),
-      stat('Admissions this month', String(d.admissions_this_month), `${d.pending_students} pending`),
+      stat('Present today', `${d.attendance_today.present} / ${d.attendance_today.total}`,
+        d.attendance_today.unmarked ? `${d.attendance_today.unmarked} not marked` : `${d.attendance_today.absent} absent`, d.attendance_today.unmarked ? 'warn' : ''),
+      stat('Admissions this month', String(d.admissions_this_month), `${d.active_students} active students`),
     ),
     h('div', { class: 'cards' },
+      card(`My tasks${d.tasks.mine ? ` (${d.tasks.mine})` : ''}`, ['All tasks', '#/tasks'], myTasks),
       card('Follow-ups due', ['All leads', '#/leads?due=today'], followUps),
       card('Recent payments', ['All payments', '#/fees?tab=payments'], payments),
       card('Fee collection (6 months)', null, collection),

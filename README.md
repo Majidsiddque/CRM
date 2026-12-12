@@ -90,15 +90,18 @@ After starting the development server (`npm run dev`), open http://localhost:300
 
 ### What is in the CRM
 
-After signing in you get a sidebar with five screens (all data is limited to your institute by row-level security):
+After signing in you get a sidebar with these screens (all data is limited to your institute by row-level security):
 
 - **Dashboard**: fees collected (today, this month), outstanding and overdue dues, open leads, follow-ups due, admissions, and charts for collections, admissions and lead sources.
 - **Leads**: a board or list of enquiries through the stages New → Contacted → Counselling / demo → Admitted. Each lead has a timeline of calls, WhatsApp messages, visits and notes, a next follow-up date, and can be marked lost, reopened, or admitted as a student with a fee plan.
 - **Students**: searchable list with fee balances; each profile shows contact and guardian details, batch, fee plans with instalments, and payments.
 - **Courses & batches**: course fees and durations, batches with timing, start date and capacity.
 - **Fees**: dues (due now, overdue, all balances) and payments received, with printable receipts. Payments are never deleted; an admin can void one with a reason.
+- **Attendance**: a daily register per date and batch. Punches from linked biometric machines mark students present automatically (matched by the attendance PIN on their profile); staff can mark Present, Late, Absent or Leave by hand, which overrides punches. Student profiles show the last 30 days. Admins link machines by serial number; a machine can only be linked to one institute.
+- **Tasks**: to-dos with a due date, priority and assignee, optionally linked to a lead or student; "My tasks" also appears on the dashboard.
+- **Team**: everyone who can sign in, their role and status. Admins invite people by link (valid once, for 24 hours; the person sets their own password at `/invite`), change roles, and deactivate members, which signs them out at once. Admins cannot change their own access, and an institute always keeps at least one active admin.
 
-Roles: VIEWER can read; STAFF can add and edit leads, students, batches and payments; ADMIN can also manage courses, delete records and void receipts. The screens live in `public/crm/` (plain ES modules, no build step) and the API in `src/crm/`. Migration 016 adds the tables.
+Roles: VIEWER can read; STAFF can add and edit leads, students, batches and payments; ADMIN can also manage courses, delete records, void receipts, link machines and manage the team. The screens live in `public/crm/` (plain ES modules, no build step) and the API in `src/crm/`. Migrations 016 and 017 add the tables; team changes go through database functions that check the admin's live session, like the existing invitation functions.
 
 ### Website enquiries
 
@@ -247,6 +250,29 @@ GET    /api/fee-payments?from=&to=&mode=&student_id=
 POST   /api/fee-payments
 GET    /api/fee-payments/:id
 POST   /api/fee-payments/:id/void
+```
+
+### Attendance
+```
+GET    /api/attendance?date=&batch_id=&course=     daily register
+PUT    /api/attendance                             { date, marks: [{ student_id, status|null, note }] }
+GET    /api/attendance/students/:id?days=30
+GET    /api/attendance/devices    POST /api/attendance/devices    DELETE /api/attendance/devices/:id
+```
+
+### Tasks
+```
+GET    /api/tasks?view=open|done|all&who=me|all|unassigned|<user id>&due=today|overdue|upcoming|none&lead_id=&student_id=&q=
+POST   /api/tasks    PATCH /api/tasks/:id (fields, or { done: true|false })    DELETE /api/tasks/:id
+```
+
+### Team
+```
+GET    /api/team                       members (+ pending invitations for admins)
+PATCH  /api/team/members/:id           { role, is_active }
+DELETE /api/team/invitations/:id
+POST   /api/auth/invitations           create an invitation link (existing route)
+GET    /invite#token=...               page where the invited person sets up their account
 ```
 
 ### Payment Links
