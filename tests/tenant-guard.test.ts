@@ -66,6 +66,7 @@ const IGNORED_TABLES = ['schema_migrations', '_migrations', 'migrations'];
 const PUBLIC_ROUTES: Record<string, string> = {
   'GET /': 'public marketing website (static page)',
   'GET /coaching': 'public marketing website (static page)',
+  'GET /invite': 'staff invitation page (static; the token stays in the URL fragment and is checked by the invitation API)',
   'GET /app': 'CRM login page (static); its data calls need login',
   'GET /login': 'redirect to /app',
   'POST /api/website/enquiries': 'public website demo/trial form: insert-only, validated, honeypot + IP rate limit; reads are ops-only',

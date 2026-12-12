@@ -231,6 +231,34 @@ dialog.modal::backdrop{background:rgba(11,11,15,.45);backdrop-filter:blur(2px)}
 .modal-body>div:not([class]){display:grid;gap:14px}
 .lead-card-foot>:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lead-card-foot>:last-child{white-space:nowrap}
 [data-theme=dark] .brand img,[data-theme=dark] .topbar img,[data-theme=dark] .auth-card .brand-logo{background:#fff;border-radius:8px;padding:3px 7px}
+/* ---------- attendance, tasks, team */
+.danger-text{color:var(--bad)!important}.btn.small.ghost{border-color:transparent}
+.stat.ok-tone .stat-value{color:var(--ok)}
+.card.flush{padding:0;overflow:hidden}.card.flush>.table-wrap{border:0;border-radius:0}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.day-nav{display:inline-flex;align-items:center;gap:6px}.day-nav input{width:auto}.icon-btn.flip svg{transform:scaleX(-1)}.icon-btn[disabled]{opacity:.4;cursor:default}
+.register{list-style:none;margin:0;padding:0}
+.register li{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,auto) auto;gap:12px;align-items:center;padding:10px 16px;border-top:1px solid var(--line)}
+.register li:first-child{border-top:0}
+.reg-main{display:grid;min-width:0}.reg-main a{color:var(--ink);text-decoration:none}.reg-main a:hover b{color:var(--pri)}.reg-main small{color:var(--mute)}
+.reg-punch{display:grid;justify-items:end;text-align:right}.reg-punch small{display:inline-flex;align-items:center;gap:3px;color:var(--ok);white-space:nowrap}.reg-punch small.muted{color:var(--mute)}
+.att-seg button.auto{color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}
+.att-seg button .short{display:none}
+.att-seg button.on.t-ok{background:var(--ok);color:#fff}.att-seg button.on.t-warn{background:var(--warn);color:#fff}
+.att-seg button.on.t-bad{background:var(--bad);color:#fff}.att-seg button.on.t-info{background:var(--info);color:#fff}
+.att-summary{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-bottom:10px}.att-pct{font-size:26px}
+.att-days{display:grid;grid-template-columns:repeat(15,1fr);gap:4px}
+.att-day{aspect-ratio:1;border-radius:5px;background:var(--line)}
+.att-day.t-ok{background:var(--ok)}.att-day.t-warn{background:var(--warn)}.att-day.t-bad{background:var(--bad)}.att-day.t-info{background:var(--info)}
+.task-list{list-style:none;margin:0;padding:0;display:grid}
+.task{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line)}.task:first-child{border-top:0}
+.task input[type=checkbox]{width:18px;height:18px;margin-top:2px;accent-color:var(--pri);flex:none}
+.task-main{display:grid;gap:4px;min-width:0}
+.task-title{all:unset;cursor:pointer;font-weight:600;overflow-wrap:anywhere}.task-title:hover{color:var(--pri)}.task-title:focus-visible{outline:2px solid var(--pri)}
+span.task-title{cursor:default}.task.done .task-title{text-decoration:line-through;color:var(--mute)}
+.task-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.task-meta small{color:var(--mute)}.task-meta a{font-size:12.5px}
+.who{display:flex;align-items:center;gap:10px;min-width:0}
+select.compact{width:auto;min-height:32px;padding:4px 8px}
 /* ---------- responsive & print */
 @media (max-width:980px){.detail{grid-template-columns:1fr}}
 @media (max-width:860px){
@@ -246,6 +274,8 @@ dialog.modal::backdrop{background:rgba(11,11,15,.45);backdrop-filter:blur(2px)}
   .bar-row{grid-template-columns:90px 1fr auto}
   .toolbar>*{max-width:100%}.toolbar .search{flex-basis:100%;max-width:none}
   .toolbar .seg{overflow-x:auto;max-width:100%}
+  .register li{grid-template-columns:auto minmax(0,1fr);row-gap:6px}.register .reg-punch{grid-column:2;justify-items:start;text-align:left}.register .att-seg{grid-column:1 / -1;justify-self:start}
+  .att-seg button .long{display:none}.att-seg button .short{display:inline}
 }
 @media print{
   .sidebar,.topbar,.page-head,.no-print,#toast,#wa-chat-btn{display:none!important}

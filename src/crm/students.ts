@@ -1,6 +1,7 @@
 import express from 'express';
 import type { PoolClient } from 'pg';
 import { requireRole } from '../auth/middleware.js';
+import { optPin } from './attendance.js';
 import { createFeePlan, loadPlans } from './fees.js';
 import {
   type Body,
@@ -34,7 +35,7 @@ const BALANCE = `greatest(0,
 
 const STUDENT_COLUMNS = `s.id, s.name, s.city, s.course, s.status, to_char(s.joined, 'YYYY-MM-DD') as joined, s.phone, s.email,
   s.guardian_name, s.guardian_phone, s.address, to_char(s.date_of_birth, 'YYYY-MM-DD') as date_of_birth,
-  s.batch_id, b.name as batch_name, b.timing as batch_timing, s.notes, ${BALANCE} as balance_paise`;
+  s.batch_id, b.name as batch_name, b.timing as batch_timing, s.notes, s.attendance_pin, ${BALANCE} as balance_paise`;
 const STUDENT_FROM = 'students s left join batches b on b.id = s.batch_id';
 
 /** Fields shared by create and edit. Only keys present in the body are returned. */
@@ -53,6 +54,7 @@ function studentFields(b: Body) {
   if (has(b, 'joined')) out.joined = optDate(b.joined, 'Joining date');
   if (has(b, 'notes')) out.notes = optText(b.notes, 2000, 'Notes');
   if (has(b, 'batch_id')) out.batch_id = optUuid(b.batch_id, 'Batch');
+  if (has(b, 'attendance_pin')) out.attendance_pin = optPin(b.attendance_pin);
   return out;
 }
 

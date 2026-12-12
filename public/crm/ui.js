@@ -279,6 +279,8 @@ export function field(o) {
       const [v, l] = Array.isArray(opt) ? opt : [opt, opt];
       return h('option', { value: v, selected: String(v) === String(o.value ?? '') }, l);
     }));
+    const wanted = String(o.value ?? '');
+    if (Array.from(input.options).some((opt) => opt.value === wanted)) input.value = wanted;
   } else if (o.type === 'textarea') {
     input = h('textarea', { ...common, rows: o.rows || 3, maxlength: o.max });
     input.value = o.value ?? '';

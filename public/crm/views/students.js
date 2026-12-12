@@ -6,6 +6,9 @@ import {
   avatar, badge, button, clear, confirmBox, date, empty, h, icon, modal, money, phoneDigits, relDay, table, toast,
 } from '../ui.js';
 
+import { studentAttendanceCard } from './attendance.js';
+import { taskCard } from './tasks.js';
+
 const instTone = { Paid: 'ok', 'Part paid': 'info', Due: 'warn', Overdue: 'bad', Upcoming: 'neutral' };
 
 export async function studentsView(ctx) {
@@ -86,7 +89,7 @@ export async function studentDetailView(ctx) {
     h('dl', { class: 'facts' },
       ...[['Phone', s.phone], ['Email', s.email], ['Course', s.course], ['Batch', s.batch_name ? `${s.batch_name}${s.batch_timing ? ` (${s.batch_timing})` : ''}` : null],
         ['Joined', date(s.joined)], ['Date of birth', date(s.date_of_birth)], ['Parent / guardian', s.guardian_name], ['Guardian phone', s.guardian_phone],
-        ['City', s.city], ['Address', s.address]].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v || '—')]),
+        ['City', s.city], ['Address', s.address], ['Attendance PIN', s.attendance_pin]].flatMap(([k, v]) => [h('dt', null, k), h('dd', null, v || '—')]),
       s.lead ? [h('dt', null, 'Came from'), h('dd', null, h('a', { href: `#/leads/${s.lead.id}` }, `${s.lead.source} lead · ${date(s.lead.created_on)}`))] : null),
     s.notes ? h('p', { class: 'notes' }, s.notes) : null);
 
@@ -128,8 +131,9 @@ export async function studentDetailView(ctx) {
     ],
   }));
 
+  const [attendance, tasks] = await Promise.all([studentAttendanceCard(s.id), taskCard(ctx, { student_id: s.id, student_name: s.name })]);
   ctx.el.append(h('div', { class: 'detail' },
-    h('div', { class: 'detail-side' }, profile),
+    h('div', { class: 'detail-side' }, profile, attendance, tasks),
     h('div', { class: 'detail-main' }, feeSummary, ...plans, payments)));
 }
 
