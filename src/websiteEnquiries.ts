@@ -2,6 +2,9 @@ import express from 'express';
 import type pg from 'pg';
 import { requireOps } from './auth/middleware.js';
 import { createRateLimiter, type RateLimiter } from './auth/rateLimit.js';
+import { todayIst } from './crm/http.js';
+import { createLead } from './crm/leads.js';
+import { asInstitute as runAsInstitute } from './db/tenant.js';
 
 /**
  * Enquiries from the public marketing website (public/home.html and
@@ -68,6 +71,32 @@ export function parseEnquiry(body: unknown): { enquiry: WebsiteEnquiry } | { err
   };
 }
 
+/**
+ * WEBSITE_LEADS_INSTITUTE_ID: the institute whose CRM receives website enquiries
+ * as leads (source "Website"). Unset or invalid: enquiries are only kept for /ops.
+ */
+export function websiteLeadsInstitute(env: Record<string, string | undefined> = process.env): string | null {
+  const id = (env.WEBSITE_LEADS_INSTITUTE_ID ?? '').trim();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : null;
+}
+
+export function enquiryToLead(e: WebsiteEnquiry): Record<string, unknown> {
+  const details = [
+    e.kind === 'demo_call' ? 'Asked for a demo call' : 'Asked for a free trial',
+    e.businessName && `Business: ${e.businessName}`,
+    e.teamSize && `Size: ${e.teamSize}`,
+    `From the website page ${e.sourcePage}`,
+  ].filter(Boolean);
+  return {
+    name: e.name ?? `Website visitor ${e.mobile.slice(-4)}`,
+    course: e.industry ?? (e.kind === 'demo_call' ? 'Demo call' : 'Free trial'),
+    phone: e.mobile,
+    source: 'Website',
+    next_follow_up: todayIst(),
+    notes: details.join('. '),
+  };
+}
+
 export interface WebsiteEnquiryOptions {
   /** Defaults to 5 submissions per IP per 10 minutes. */
   rateLimiter?: RateLimiter;
@@ -103,6 +132,15 @@ export function websiteEnquiryRoutes(pool: pg.Pool, options: WebsiteEnquiryOptio
         [e.kind, e.name, e.mobile, e.businessName, e.industry, e.teamSize, e.sourcePage],
       );
       res.status(201).json({ ok: true });
+      // Also hand it to the sales team's CRM as a lead, when an institute is configured.
+      // The enquiry is already saved, so a failure here only gets logged.
+      const leadsInstitute = websiteLeadsInstitute();
+      if (leadsInstitute) {
+        await runAsInstitute(pool, leadsInstitute, async (c) => {
+          await createLead(c, null, leadsInstitute, enquiryToLead(e));
+          await c.query('commit');
+        }).catch((error: unknown) => console.error('website enquiry not added as a lead:', (error as Error).message));
+      }
     } catch (error) {
       console.error('website enquiry not saved:', (error as Error).message);
       res.status(500).json({ error: 'Sorry, we could not send your request right now.' });

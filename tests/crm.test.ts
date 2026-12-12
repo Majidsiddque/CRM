@@ -179,7 +179,8 @@ describe('Students API', () => {
     
     // Try to delete as B
     const { status } = await req('DELETE', `/api/students/${student.id}`, B);
-    expect(status).toBe(400);
+    // Row-level security hides A's student from B: it does not exist for B.
+    expect(status).toBe(404);
   });
 });
 
@@ -265,7 +266,9 @@ describe('Enquiries API', () => {
     
     // Advance to stage 1
     await req('PATCH', `/api/enquiries/${enquiry.id}/advance`, A);
-    // Advance to stage 2 (final)
+    // Advance to stage 2
+    await req('PATCH', `/api/enquiries/${enquiry.id}/advance`, A);
+    // Advance to stage 3 (final: Admitted)
     await req('PATCH', `/api/enquiries/${enquiry.id}/advance`, A);
     // Try to advance beyond
     const { status } = await req('PATCH', `/api/enquiries/${enquiry.id}/advance`, A);
@@ -282,6 +285,7 @@ describe('Enquiries API', () => {
     
     // Try to advance as B
     const { status } = await req('PATCH', `/api/enquiries/${enquiry.id}/advance`, B);
-    expect(status).toBe(400);
+    // Row-level security hides A's enquiry from B: it does not exist for B.
+    expect(status).toBe(404);
   });
 });
