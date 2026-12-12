@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coaching & tuition CRM workflow</title>
+<meta name="claude:search" content="The coaching and tuition industry page of the Clientory website. It walks through the full institute workflow from enquiry, counselling and demo class to admission, fees, batches, attendance, tests, parent updates and alumni referrals, with an interactive stage explorer, every way to run coaching, a searchable list of 300+ features, a who-does-what swimlane, automations and role home screens. Clean white SaaS style.">
+<link rel="icon" href="/assets/clientory-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: practical and clear, written for an institute owner deciding how their day will run.
+   IDEA: the student's journey through the institute, stage by stage, with the CRM doing the chasing.
+   PICTURE: an interactive journey explorer: pick a stage, see who acts, what's automated and the screen they use.
+   COLOUR+TYPE: same as home: white, soft grey, near-black ink, black pills; Clientory purples with lavender sparkle. Inter Tight + Inter.
+   LAYOUT: nav, hero with journey rail, explorer, swimlane table, automations grid, role screens, day timeline, reports, onboarding, CTA, FAQ, footer. */
+:root{color-scheme:light;--ink:#0b0b0f;--ink2:#2b2d36;--mut:#62677a;--line:#ebebf0;--soft:#f6f6f9;--pri:#6f05f3;--pri50:#f3eaff;--acc:#a64dff;--hot:#ff6b1a;--deep:#2b0094;--lav:#c371fd;--ok:#12a066;--hf:"Inter Tight",Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:80px}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.6 Inter,system-ui,-apple-system,Segoe UI,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4{font-family:var(--hf);letter-spacing:-.025em;line-height:1.1;margin:0;text-wrap:balance;font-weight:600}
+h2{font-size:clamp(36px,4.8vw,60px)}
+h1,h2{font-family:"Instrument Serif",Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.015em;line-height:1.03}
+.exl h3,.rp h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-size:clamp(30px,3.4vw,42px);letter-spacing:-.01em}h3{font-size:20px;letter-spacing:-.01em;line-height:1.25}
+p{margin:0}a{color:inherit;text-decoration:none}
+.wrap{max-width:1220px;margin:0 auto;padding:0 max(4vw,18px)}
+.band{padding:clamp(60px,8vw,110px) 0}
+.lead{color:var(--mut);font-size:18px;max-width:660px}
+.cen{text-align:center}.cen .lead{margin:16px auto 0}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 22px;border-radius:999px;font-weight:600;font-size:15px;border:1px solid var(--line);background:#fff;cursor:pointer;white-space:nowrap;transition:transform .15s}
+.btn:hover{transform:translateY(-1px)}.btn.k{background:var(--ink);color:#fff;border-color:var(--ink)}.btn.s{height:38px;padding:0 16px;font-size:14px}
+.chip{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:2px 9px;white-space:nowrap}
+.cb{background:var(--pri50);color:var(--pri)}.cn{background:var(--pri);color:#fff}.co{background:#fff1e8;color:var(--hot)}.cg{background:#e7f7ef;color:var(--ok)}.cr{background:#fdecec;color:#e0444b}
+.note{font-size:13px;color:var(--mut)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.hp{position:absolute!important;left:-9999px!important;width:1px;height:1px;opacity:0}
+</style>
+</head>
+<body>
+
+<style>
+.nav{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.85);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nv{display:flex;align-items:center;gap:22px;height:68px}
+.logo{height:36px;width:auto;display:block}
+.brand{white-space:nowrap;display:flex;align-items:center;gap:9px;font:700 19px var(--hf);letter-spacing:-.02em}
+.mark{width:30px;height:30px;border-radius:9px;background:radial-gradient(circle at 30% 30%,#c371fd,var(--pri) 55%,#2b0094);position:relative}
+.mark::after{content:"";position:absolute;width:9px;height:9px;border-radius:50%;background:var(--acc);right:-2px;top:-2px;border:2px solid #fff}
+.menu{display:flex;gap:2px;margin-left:10px}.menu a{padding:10px 12px;border-radius:10px;font-weight:500;font-size:15px;color:var(--ink2)}.menu a:hover,.menu a.on{background:var(--soft)}
+.nr{margin-left:auto;display:flex;gap:8px;align-items:center}
+.sub{position:sticky;top:68px;z-index:40;background:#fff;border-bottom:1px solid var(--line)}
+.sub .wrap{display:flex;gap:4px;overflow-x:auto;height:50px;align-items:center;scrollbar-width:none}
+.sub a{flex:none;padding:7px 12px;border-radius:999px;font-size:14px;color:var(--mut);font-weight:500}.sub a:hover{background:var(--soft);color:var(--ink)}
+.crumb{font-size:14px;color:var(--mut);flex:none;padding-right:10px;margin-right:6px;border-right:1px solid var(--line)}
+@media(max-width:900px){.menu,.nr .lg{display:none}}
+</style>
+<header class="nav"><div class="wrap nv">
+ <a class="brand" href="/"><img class="logo" src="/assets/clientory-logo.png" alt="Clientory – A DeepshiTech Product"></a>
+ <nav class="menu"><a href="/#product">Product</a><a class="on" href="/#industries">Industries</a><a href="/#pricing">Pricing</a><a href="/#faq">FAQ</a></nav>
+ <div class="nr"><a class="btn s lg" href="/app">Login</a><a class="btn s k" href="#start">Try for free</a></div>
+</div></header>
+<nav class="sub" aria-label="On this page"><div class="wrap"><span class="crumb"><a href="/#industries">Industries</a> / Coaching & tuition</span><a href="#journey">Journey</a><a href="#ways">Ways to run</a><a href="#features">All features</a><a href="#who">Who does what</a><a href="#auto">Automations</a><a href="#roles">Role screens</a><a href="#day">A day</a><a href="#reports">Reports</a><a href="#setup">Setup</a><a href="#faq">FAQ</a></div></nav>
+
+<style>
+.hero{padding:clamp(48px,7vw,90px) 0 30px;position:relative;overflow:hidden}
+.hero::before{content:"";position:absolute;inset:-30% -10% auto;height:700px;background:radial-gradient(40% 50% at 50% 40%,rgba(111,5,243,.11),transparent 70%),radial-gradient(22% 30% at 70% 30%,rgba(195,113,253,.09),transparent 70%);pointer-events:none}
+.hero h1{font-size:clamp(46px,6.6vw,84px);max-width:980px;margin:20px auto 0}
+.hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--deep),var(--pri) 50%,var(--lav));-webkit-background-clip:text;background-clip:text;color:transparent}
+.pill{display:inline-flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:999px;padding:5px 14px 5px 6px;font-size:13.5px;color:var(--mut);background:#fff}
+.pill i{width:24px;height:24px;border-radius:50%;background:var(--pri);color:#fff;display:grid;place-items:center;font:700 11px Inter,sans-serif;font-style:normal}
+.ctas{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:28px}
+.rail{position:relative;margin:56px auto 0;max-width:1180px;display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:8px}
+.rail::before{content:"";position:absolute;left:5%;right:5%;top:27px;height:2px;background:linear-gradient(90deg,var(--pri),#9b3dff,var(--acc));opacity:.35}
+.rail button{position:relative;background:none;border:0;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:10px;font:500 13px Inter,sans-serif;color:var(--mut);padding:0}
+.rail button span{width:56px;height:56px;border-radius:50%;background:#fff;border:1px solid var(--line);display:grid;place-items:center;box-shadow:0 8px 20px rgba(15,18,40,.06);transition:.2s;color:var(--ink2)}
+.rail button span svg{width:22px;height:22px}
+.rail button.on span{background:var(--ink);color:#fff;border-color:var(--ink);transform:scale(1.08)}
+.rail button.on{color:var(--ink);font-weight:600}
+.rail button::after{content:"";position:absolute;top:22px;left:50%;width:10px;height:10px;border-radius:50%;background:var(--acc);opacity:0}
+.rail.play button.on::after{animation:ping 1.4s ease-out infinite}
+@keyframes ping{from{opacity:.6;transform:scale(1)}to{opacity:0;transform:scale(5)}}
+@media(max-width:900px){.rail{grid-template-columns:repeat(5,minmax(0,1fr));row-gap:22px}.rail::before{display:none}}
+.stats{display:flex;justify-content:center;gap:clamp(20px,5vw,64px);flex-wrap:wrap;margin-top:50px;padding-top:30px;border-top:1px solid var(--line)}
+.stats b{display:block;font:600 34px var(--hf);letter-spacing:-.03em}.stats span{color:var(--mut);font-size:14px}
+</style>
+<section class="hero cen"><div class="wrap">
+ <span class="pill"><i>C</i>Industry · Coaching & tuition classes</span>
+ <h1>The CRM workflow built for <em>coaching institutes</em></h1>
+ <p class="lead">Every step of a student's journey, from the first enquiry to the alumni referral, with the right person doing the right task and the CRM chasing everything else.</p>
+ <div class="ctas"><a class="btn k" href="#start">Get the coaching template</a><a class="btn" href="/app">Open the live demo CRM</a></div>
+ <div class="rail" id="rail" role="tablist" aria-label="Student journey stages"></div>
+ <div class="stats"><div><b>10</b><span>journey stages</span></div><div><b>24</b><span>ready-made automations</span></div><div><b id="fstat">300+</b><span>features included</span></div><div><b>6</b><span>role home screens</span></div><div><b>1 day</b><span>to go live</span></div></div>
+</div></section>
+
+<style>
+.ex{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:clamp(24px,4vw,48px);margin-top:44px;align-items:start}
+.exl .k{font-size:14px;font-weight:600;color:var(--pri)}
+.exl h3{font-size:clamp(26px,3vw,36px);margin:8px 0 12px}
+.exl>p{color:var(--mut);font-size:17px}
+.who{display:flex;gap:6px;flex-wrap:wrap;margin:16px 0 20px}
+.who span{font-size:13px;font-weight:600;background:var(--soft);border-radius:999px;padding:5px 12px}
+.blk{border-top:1px solid var(--line);padding:16px 0}
+.blk h4{font-size:15px;font-family:Inter,sans-serif;letter-spacing:0;margin-bottom:10px;color:var(--ink2)}
+.steps{list-style:none;padding:0;margin:0;display:grid;gap:8px;counter-reset:s}
+.steps li{position:relative;padding-left:32px;font-size:15px;color:var(--ink2);counter-increment:s}
+.steps li::before{content:counter(s);position:absolute;left:0;top:1px;width:22px;height:22px;border-radius:50%;background:var(--soft);font:600 12px Inter,sans-serif;display:grid;place-items:center;color:var(--ink)}
+.autos{display:grid;gap:8px}
+.autos div{display:flex;gap:10px;align-items:flex-start;font-size:14.5px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.autos b{flex:none;font-size:11.5px;color:#fff;background:var(--pri);border-radius:6px;padding:2px 7px;margin-top:2px}
+.fields{display:flex;flex-wrap:wrap;gap:6px}.fields span{font-size:13px;border:1px dashed #d6d8e3;border-radius:8px;padding:3px 9px;color:var(--ink2)}
+.exr{position:sticky;top:140px}
+.mock{background:var(--soft);border-radius:26px;padding:clamp(16px,3vw,30px)}
+.card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 10px 30px rgba(15,18,40,.06)}
+.card+.card{margin-top:12px}
+.mh{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.mh b{font-size:14.5px}
+.r{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13.5px}.r:last-child{border:0}
+.r .av{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:700;flex:none}
+.r .x{flex:1}.r .x small{display:block;color:var(--mut);font-size:12px}
+.fm{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.fm div{border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:13px}.fm div small{display:block;color:var(--mut);font-size:11px}
+.wa{background:#e9f7ee;border-radius:14px 14px 14px 4px;padding:10px 12px;font-size:13.5px;margin-top:12px}
+.wa small{display:block;text-align:right;color:var(--mut);font-size:11px}
+.kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.kpis div{background:#fff;border-radius:14px;padding:12px;border:1px solid var(--line)}.kpis b{display:block;font:600 22px var(--hf);letter-spacing:-.02em}.kpis small{color:var(--mut);font-size:12px}
+.gd{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.gd span{aspect-ratio:1;border-radius:7px;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#fff}
+.bar{height:8px;background:var(--soft);border-radius:8px;overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;border-radius:8px}
+.nav2{display:flex;justify-content:space-between;margin-top:18px;gap:10px}
+@media(max-width:900px){.ex{grid-template-columns:1fr}.exr{position:static}}
+</style>
+<section class="band" id="journey" style="padding-top:40px"><div class="wrap">
+ <div class="cen"><h2>Walk through the journey</h2><p class="lead">Pick any stage above or use the arrows. Each stage shows who acts, what happens, what the CRM does on its own, and the screen your team uses.</p></div>
+ <div class="ex"><div class="exl" id="exl" aria-live="polite"></div><div class="exr"><div class="mock" id="exm"></div><div class="nav2"><button class="btn s" id="prev">← Previous stage</button><button class="btn s k" id="next">Next stage →</button></div></div></div>
+</div></section>
+
+
+<style>
+.ways{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:40px}
+.wy{background:#fff;border:1px solid var(--line);border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:10px}
+.wy h3{font-size:17px}.wy p{color:var(--mut);font-size:14px}
+.wy .cs{display:flex;flex-wrap:wrap;gap:6px;margin-top:2px}
+.wy .cs span{font-size:13px;background:var(--soft);border-radius:999px;padding:4px 10px;color:var(--ink2)}
+@media(max-width:1000px){.ways{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.ways{grid-template-columns:1fr}}
+</style>
+<section class="band" id="ways" style="background:var(--soft)"><div class="wrap">
+ <div class="cen"><h2>Every way you run coaching, supported</h2><p class="lead">Classroom or online, one centre or fifty franchises, monthly fees or one-time packages: set it up the way your institute already works.</p></div>
+ <div class="ways" id="waysG"></div>
+</div></section>
+
+<style>
+.ft{margin-top:36px}
+.ftb{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:18px}
+.fsr{display:flex;align-items:center;gap:8px;height:48px;border:1px solid var(--line);border-radius:999px;padding:0 18px;flex:1 1 300px;max-width:460px;background:#fff}
+.fsr input{border:0;outline:0;font:16px Inter,sans-serif;flex:1;background:none;width:100%}
+.fsr:focus-within{border-color:var(--ink)}
+.tg{display:inline-flex;background:var(--soft);border-radius:999px;padding:4px}
+.tg button{border:0;background:none;padding:8px 16px;border-radius:999px;font:600 14px Inter,sans-serif;cursor:pointer;color:var(--mut)}
+.tg button.on{background:#fff;color:var(--ink);box-shadow:0 2px 8px rgba(0,0,0,.08)}
+.fcnt{font-size:14px;color:var(--mut)}
+.mods{columns:3 340px;column-gap:14px}
+.md{break-inside:avoid;border:1px solid var(--line);border-radius:20px;background:#fff;margin-bottom:14px;overflow:hidden}
+.md summary{list-style:none;cursor:pointer;padding:18px 20px;display:flex;gap:12px;align-items:flex-start}
+.md summary::-webkit-details-marker{display:none}
+.md summary .ic{width:36px;height:36px;border-radius:11px;display:grid;place-items:center;flex:none;font:700 13px Inter,sans-serif;color:#fff}
+.md summary .tx{flex:1}.md summary h3{font-size:17px}.md summary small{display:block;color:var(--mut);font-size:13.5px;margin-top:3px;line-height:1.4}
+.md summary .n{font-size:12px;font-weight:600;color:var(--mut);white-space:nowrap;padding-top:3px}
+.md ul{list-style:none;margin:0;padding:0 20px 16px 68px;display:grid;gap:6px}
+.md li{font-size:14.5px;color:var(--ink2);display:flex;gap:8px;align-items:baseline}
+.md li::before{content:"";width:5px;height:5px;border-radius:50%;background:#c3c6d3;flex:none;transform:translateY(-2px)}
+.md li.nw::before{background:var(--acc)}
+.md li .chip{font-size:10.5px;padding:1px 7px}
+.md li mark{background:#fff1a8;color:inherit;border-radius:3px}
+.fem{padding:40px;text-align:center;color:var(--mut);border:1px dashed var(--line);border-radius:20px}
+</style>
+<section class="band" id="features"><div class="wrap">
+ <div class="cen"><h2>The complete feature list for coaching institutes</h2><p class="lead">Every option from a typical institute ERP, plus everything they usually leave out. Items marked <span class="chip cn">New</span> go beyond a typical institute ERP.</p></div>
+ <div class="ft">
+  <div class="ftb"><label class="fsr"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg><input id="fq" placeholder="Search features, e.g. cheque, OMR, biometric" aria-label="Search features"></label>
+  <div class="tg" id="fmode"><button class="on" data-m="all">All features</button><button data-m="new">Only new</button></div>
+  <span class="fcnt" id="fcnt"></span><button class="btn s" id="fx">Expand all</button></div>
+  <div class="mods" id="mods"></div>
+ </div>
+</div></section>
+<style>
+.sw{overflow-x:auto;border:1px solid var(--line);border-radius:22px;margin-top:40px;background:#fff}
+.sw table{border-collapse:collapse;width:100%;min-width:900px;font-size:13.5px}
+.sw th,.sw td{padding:12px 10px;border-bottom:1px solid var(--line);text-align:center}
+.sw thead th{font:600 12.5px Inter,sans-serif;color:var(--mut);background:#fafafb;cursor:pointer}
+.sw thead th:hover{color:var(--ink)}
+.sw tbody th{text-align:left;font-weight:600;white-space:nowrap;padding-left:18px;background:#fff}
+.sw tr:last-child td,.sw tr:last-child th{border-bottom:0}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%}
+.d1{background:var(--ink)}.d2{background:#c9ccda}.d3{background:var(--acc)}
+.lgd{display:flex;gap:18px;justify-content:center;flex-wrap:wrap;margin-top:14px;font-size:13.5px;color:var(--mut)}.lgd span{display:flex;gap:7px;align-items:center}
+</style>
+<section class="band" id="who" style="background:var(--soft)"><div class="wrap">
+ <div class="cen"><h2>Who does what, at every stage</h2><p class="lead">Clear ownership means nothing falls between the counsellor, the front desk and accounts. Click a stage heading to open it in the explorer.</p></div>
+ <div class="sw"><table id="swt"></table></div>
+ <div class="lgd"><span><i class="dot d1"></i>Owns the stage</span><span><i class="dot d2"></i>Involved</span><span><i class="dot d3"></i>Automated by CRM</span></div>
+</div></section>
+
+<style>
+.ag{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:40px}
+.ac{border:1px solid var(--line);border-radius:18px;padding:18px;background:#fff;display:flex;flex-direction:column;gap:8px}
+.ac .w{font-size:12.5px;font-weight:600;color:var(--mut)}
+.ac .w b{color:var(--ink)}
+.ac .t{font-size:14.5px;color:var(--ink2)}
+.ac .ch{display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:6px}
+.fl{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin-top:26px}
+.fl button{border:1px solid var(--line);background:#fff;border-radius:999px;padding:7px 14px;font:500 14px Inter,sans-serif;cursor:pointer;color:var(--ink2)}
+.fl button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+@media(max-width:960px){.ag{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:600px){.ag{grid-template-columns:1fr}}
+</style>
+<section class="band" id="auto"><div class="wrap">
+ <div class="cen"><h2>24 automations, switched on from day one</h2><p class="lead">Every rule is editable: change the timing, the message or who gets the task.</p></div>
+ <div class="fl" id="afl"></div>
+ <div class="ag" id="ag"></div>
+</div></section>
+
+<style>
+.rl{display:grid;grid-template-columns:240px minmax(0,1fr);gap:24px;margin-top:40px}
+.rb{display:flex;flex-direction:column;gap:4px}
+.rb button{flex:none;text-align:left;border:0;background:none;padding:12px 14px;border-radius:14px;font:500 15.5px Inter,sans-serif;color:var(--mut);cursor:pointer}
+.rb button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--line)}
+.rp{background:#fff;border:1px solid var(--line);border-radius:24px;padding:clamp(18px,3vw,30px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:26px}
+.rp h3{font-size:26px;margin-bottom:8px}.rp p{color:var(--mut)}
+.rp ul{padding-left:18px;margin:14px 0 0;color:var(--ink2);display:grid;gap:6px;font-size:15px}
+.scr{background:var(--soft);border-radius:18px;padding:14px;display:grid;gap:10px}
+.scr .t{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.scr .t div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px}.scr .t small{color:var(--mut);font-size:11.5px;display:block}.scr .t b{font:600 19px var(--hf)}
+.perm{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}
+@media(max-width:900px){.rl{grid-template-columns:1fr}.rb{flex-direction:row;overflow-x:auto}.rb button{white-space:nowrap}.rp{grid-template-columns:1fr}}
+</style>
+<section class="band" id="roles" style="background:var(--soft)"><div class="wrap">
+ <div class="cen"><h2>A home screen for every role</h2><p class="lead">Each person logs in to exactly the list they need to work through today, and only sees what their role allows.</p></div>
+ <div class="rl"><div class="rb" id="rb" role="tablist"></div><div class="rp" id="rp"></div></div>
+</div></section>
+
+<style>
+.day{margin-top:40px;display:grid;gap:0;max-width:900px;margin-inline:auto}
+.dr{display:grid;grid-template-columns:110px 22px minmax(0,1fr);gap:16px}
+.dr .tm{font:600 22px var(--hf);letter-spacing:-.02em;text-align:right;white-space:nowrap;padding-top:14px}
+.dr .ln{position:relative}.dr .ln::before{content:"";position:absolute;left:10px;top:0;bottom:0;width:2px;background:var(--line)}
+.dr .ln::after{content:"";position:absolute;left:4px;top:22px;width:14px;height:14px;border-radius:50%;background:var(--c,var(--ink));box-shadow:0 0 0 4px #fff}
+.dr .ev{padding:12px 0 22px}.dr .ev b{display:block;font-size:16.5px}.dr .ev span{color:var(--mut);font-size:15px}
+.dr .ev em{font-style:normal;font-size:12px;font-weight:600;margin-left:6px}
+@media(max-width:600px){.dr{grid-template-columns:64px 22px minmax(0,1fr);gap:10px}.dr .tm{font-size:16px}}
+</style>
+<section class="band" id="day"><div class="wrap">
+ <div class="cen"><h2>A day at the institute, with the CRM running it</h2><p class="lead">What happens automatically is marked in purple. Everything else is a task waiting in someone's list.</p></div>
+ <div class="day" id="dayL"></div>
+</div></section>
+
+<style>
+.rg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:40px}
+.rc{background:#fff;border:1px solid var(--line);border-radius:18px;padding:18px}
+.rc h3{font-size:16.5px;margin-bottom:6px}.rc p{color:var(--mut);font-size:14px}
+.rc .q{margin-top:12px;font-size:13px;font-weight:600;color:var(--pri)}
+@media(max-width:960px){.rg{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.rg{grid-template-columns:1fr}}
+</style>
+<section class="band" id="reports" style="background:var(--soft)"><div class="wrap">
+ <div class="cen"><h2>Reports that answer an owner's real questions</h2><p class="lead">Filter any report by branch, course, batch, counsellor and date. Schedule the ones you read weekly to your inbox.</p></div>
+ <div class="rg" id="rg"></div>
+</div></section>
+
+<style>
+.su{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:40px}
+.sc{border:1px solid var(--line);border-radius:18px;padding:18px;background:#fff}
+.sc .d{font-size:12.5px;font-weight:600;color:#fff;background:var(--ink);border-radius:999px;padding:3px 10px;display:inline-block;margin-bottom:10px}
+.sc h3{font-size:16.5px;margin-bottom:6px}.sc p{color:var(--mut);font-size:14px}
+@media(max-width:1000px){.su{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.su{grid-template-columns:1fr}}
+.cta{text-align:center;background:linear-gradient(140deg,#12002e 0%,#2b0094 55%,#6f05f3 130%);color:#fff;border-radius:32px;padding:clamp(40px,7vw,84px) 20px;position:relative;overflow:hidden}
+.cta::after{content:"";position:absolute;width:380px;height:380px;border-radius:50%;right:-120px;top:-140px;background:radial-gradient(circle,rgba(195,113,253,.45),transparent 65%)}
+.cta>*{position:relative;z-index:1}.cta .lead{color:#c3c9e8;margin:14px auto 0}
+.cf{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:10px;max-width:860px;margin:28px auto 0}
+.cf input,.cf select{height:48px;border:0;border-radius:14px;padding:0 14px;font:16px Inter,sans-serif;width:100%}
+.cf .btn{height:48px;background:var(--acc);border-color:var(--acc);color:#fff}
+@media(max-width:820px){.cf{grid-template-columns:1fr}}
+</style>
+<section class="band" id="setup"><div class="wrap">
+ <div class="cen"><h2>Live in five days, without stopping classes</h2><p class="lead">Our team sets it up with you. Your staff keep working the whole time.</p></div>
+ <div class="su">
+  <div class="sc"><span class="d">Day 1</span><h3>Import</h3><p>Courses, batches, fee structures, students with balances and open enquiries from your Excel or old software.</p></div>
+  <div class="sc"><span class="d">Day 2</span><h3>Configure</h3><p>Lead sources, stages, installment rules, receipt format with GST, roles and branch access.</p></div>
+  <div class="sc"><span class="d">Day 3</span><h3>Connect</h3><p>WhatsApp Business API, SMS DLT templates, Razorpay, Meta lead ads and your biometric device.</p></div>
+  <div class="sc"><span class="d">Day 4</span><h3>Train</h3><p>One-hour sessions for counsellors, front desk, accounts and faculty on their own home screen.</p></div>
+  <div class="sc"><span class="d">Day 5</span><h3>Go live</h3><p>Automations switched on, student and parent app invites sent, first weekly report scheduled.</p></div>
+ </div>
+ <div class="cta" id="start" style="margin-top:60px"><h2>Run your institute on one system from next week</h2><p class="lead">Tell us about your institute and we'll set up a free trial with the coaching template.</p>
+  <form class="cf" id="cf"><input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true"><input name="name" required maxlength="120" placeholder="Your name" aria-label="Your name"><input name="mobile" required type="tel" placeholder="Mobile number" aria-label="Mobile number"><select name="size" aria-label="Number of students"><option>Under 100 students</option><option>100–300 students</option><option>300–1,000 students</option><option>1,000+ / multiple branches</option></select><button class="btn">Start free trial</button></form>
+  <p id="cfMsg" style="margin-top:12px;font-size:13.5px;color:#c3c9e8"></p></div>
+</div></section>
+
+<style>
+.faq{max-width:860px;margin:36px auto 0}
+.faq details{border-bottom:1px solid var(--line)}
+.faq summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:16px;padding:18px 0;font:600 17.5px var(--hf);letter-spacing:-.01em}
+.faq summary::-webkit-details-marker{display:none}
+.faq summary::after{content:"+";font:400 24px Inter,sans-serif;color:var(--mut);transition:transform .15s;line-height:1}
+.faq details[open] summary::after{transform:rotate(45deg)}
+.faq p{color:var(--mut);padding:0 0 18px}
+footer{border-top:1px solid var(--line);padding:36px 0;color:var(--mut);font-size:14px}
+footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+footer a:hover{color:var(--ink)}
+</style>
+<section class="band" id="faq" style="padding-top:0"><div class="wrap"><div class="cen"><h2>Coaching questions, answered</h2></div><div class="faq" id="faqL"></div></div></section>
+<footer><div class="wrap"><span>© 2026 Clientory · A DeepshiTech product</span><span style="display:flex;gap:18px;flex-wrap:wrap"><a href="/">Home</a><a href="/#industries">All industries</a><a href="/#pricing">Pricing</a><a href="/app">Demo CRM</a></span></div></footer>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const P={inbox:'<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11L2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',phone:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.4 1.8.7 2.7a2 2 0 0 1-.5 2.1L8 9.8a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.7.7a2 2 0 0 1 1.7 2z"/>',play:'<rect x="2" y="4" width="20" height="14" rx="2"/><path d="M10 8l5 3-5 3z"/><path d="M8 22h8"/>',cap:'<path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/>',rupee:'<path d="M6 3h12M6 8h12M6 13l8.5 8M6 13h3a5 5 0 0 0 0-10"/>',cal:'<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/>',check:'<path d="M16 11l2 2 4-4"/><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>',test:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 15l2 2 4-4"/>',users:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',star:'<path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1z"/>'};
+const ic=n=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
+const AV=['#6f05f3','#ff6b1a','#12a066','#7a5af5','#d98a00'];
+const row=(n,s,c,cl,i=0)=>`<div class="r"><span class="av" style="background:${AV[i%5]}">${n.split(' ').slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><div class="x"><b>${n}</b><small>${s}</small></div>${c?`<span class="chip ${cl||'cb'}">${c}</span>`:''}</div>`;
+const fm=a=>`<div class="fm">${a.map(x=>`<div><small>${x[0]}</small>${x[1]}</div>`).join('')}</div>`;
+const kp=a=>`<div class="kpis">${a.map(x=>`<div><b>${x[0]}</b><small>${x[1]}</small></div>`).join('')}</div>`;
+const ROLES=['Counsellor','Front desk','Accounts','Faculty','Centre head','Student / parent'];
+
+/* stage, icon, short, headline, summary, roles[own, involved], steps, automations, fields, mock html, metrics */
+const ST=[
+ {id:'capture',i:'inbox',n:'Enquiry',h:'Capture every enquiry, from every source',s:'Leads from ads, Justdial, your website, WhatsApp, seminars and walk-ins land in one list in seconds, de-duplicated and assigned to a counsellor.',own:[0,1],inv:[],steps:['Lead arrives from Meta/Google ads, Justdial, website form, IVR missed call or walk-in','CRM checks the mobile number for duplicates and merges history','Lead is scored and auto-assigned to a counsellor by course or round-robin','Front desk logs walk-ins with the Quick enquiry form (Alt+E)'],auto:['Welcome WhatsApp with brochure and fee structure within 60 seconds','Counsellor gets a call task with a 15-minute target','Missed calls on the IVR number become leads automatically'],fields:['Name','Mobile','Course interested','Exam / target year','Class / college','Area','Source','Campaign','Preferred batch','Parent mobile'],
+  mock:()=>`<div class="card"><div class="mh"><b>Incoming enquiries</b><span class="chip cg">Live</span></div>${row('Nandini Mishra','IPMAT · 2 min ago · auto-assigned to Rupali','Meta ads','cb',0)}${row('Harsh Yadav','Railway NTPC · 9 min ago','Walk-in','co',1)}${row('Isha Joshi','CLAT · 21 min ago','Justdial','cb',2)}${row('Aarav Patil','Bank PO · 34 min ago · duplicate merged','Website','cb',3)}</div><div class="wa">Hi Nandini! Thanks for your interest in IPMAT coaching at GICE. Here's our brochure and batch timings 📄 A counsellor will call you shortly.<small>Sent automatically · 10:02 AM ✓✓</small></div>`,m:[['< 1 min','to first message'],['100%','leads captured'],['0','duplicates']]},
+ {id:'counsel',i:'phone',n:'Counselling',h:'Counsel and follow up until they decide',s:'Counsellors work a prioritised call list. Every call outcome sets the next follow-up, and anything missed is escalated.',own:[0],inv:[4],steps:['Counsellor opens today\'s follow-up list, sorted by lead score','Click-to-call; the call is logged with outcome and notes','Next follow-up date is mandatory before saving','Lead moves through stages: New → Contacted → Demo booked → Negotiation'],auto:['Reminder to counsellor 10 minutes before each follow-up','Missed follow-ups escalate to the centre head next morning','Leads with no activity for 7 days get a WhatsApp nudge'],fields:['Call outcome','Remark','Next follow-up','Temperature','Objection (fees, timing, distance…)','Competitor considered'],
+  mock:()=>`<div class="card"><div class="mh"><b>Today's follow-ups · Rupali</b><span class="chip co">18 due</span></div>${row('Isha Joshi','Asked for EMI option','Hot 92','cr',2)}${row('Harsh Yadav','Comparing with other institute','Hot 88','cr',1)}${row('Riya Deshmukh','Call after college exam','Warm 56','co',3)}</div><div class="card">${fm([['Outcome','Connected – interested'],['Next follow-up','Sat, 11 AM'],['Objection','Fees too high'],['Stage','Demo booked']])}</div>`,m:[['92%','follow-ups on time'],['3 hrs','saved daily'],['+18%','lead-to-demo']]},
+ {id:'demo',i:'play',n:'Demo class',h:'Free demo classes that convert',s:'Book a demo into a real batch, remind the student, mark whether they came, and collect feedback the same day.',own:[0],inv:[3,5],steps:['Counsellor books a demo slot in a running batch','Student gets confirmation with address and map link','Faculty sees demo students marked in the attendance list','After class, student rates the demo; counsellor calls within 2 hours'],auto:['Reminder the evening before and 1 hour before','No-show triggers a reschedule message','Feedback form sent after class; a 4–5 star rating moves lead to Negotiation'],fields:['Demo date & batch','Attended (Y/N)','Faculty','Rating','Feedback'],
+  mock:()=>`<div class="card"><div class="mh"><b>Demo · Morning A · Quant</b><span class="chip cb">Today 7:00 AM</span></div>${row('Priya Pawar','UPSC Foundation','Attended','cg',0)}${row('Aarav Upadhya','JEE Main','Attended','cg',3)}${row('Isha Shetty','Railway NTPC','No-show','cr',2)}</div><div class="wa">Hi Isha, we missed you at today's demo! Pick another slot: Thu 6 PM or Sat 10 AM. Reply 1 or 2.<small>Sent automatically · 9:15 AM ✓✓</small></div>`,m:[['68%','demo show-up'],['41%','demo-to-admission'],['2 hrs','to post-demo call']]},
+ {id:'admit',i:'cap',n:'Admission',h:'Admission in minutes, not paperwork',s:'Convert the lead in one click. The form is pre-filled, documents are uploaded, the discount is approved and the ID card is ready.',own:[1],inv:[0,2,4],steps:['Counsellor clicks Convert to admission; details carry over from the lead','Front desk completes the form, uploads photo and documents','Discount above the counsellor\'s limit goes to the centre head for approval','Student ID, ID card and app login are created'],auto:['Discount approval request to centre head on WhatsApp','Welcome kit message with app login to student and parent','Counsellor credited for the admission in performance reports'],fields:['Course','Batch','Fee plan','Discount / scholarship','Documents','Parent details','Photo','Referral by'],
+  mock:()=>`<div class="card"><div class="mh"><b>New admission · DT2465</b><span class="chip cg">From lead L1204</span></div>${fm([['Student','Isha Joshi'],['Course','IPMAT 2027'],['Batch','Evening'],['Course fee','₹65,000'],['Scholarship','Merit 10% · approved'],['Documents','Photo, Aadhaar, 12th ✓']])}</div><div class="card" style="display:flex;gap:12px;align-items:center"><span class="av" style="width:44px;height:52px;border-radius:8px;background:linear-gradient(135deg,#6f05f3,#9b3dff);display:grid;place-items:center;color:#fff;font-weight:700">IJ</span><div><b>ID card ready</b><br><small style="color:var(--mut)">App login sent to student and parent</small></div></div>`,m:[['6 min','per admission'],['0','paper forms'],['100%','documents tracked']]},
+ {id:'fees',i:'rupee',n:'Fees',h:'Installments that collect themselves',s:'The fee plan is set at admission. Reminders with a payment link go out before every due date, and receipts are issued the moment money arrives.',own:[2],inv:[5],steps:['Fee plan created at admission: full, 2/3/4 installments or monthly','Payments by UPI link, card, cash or cheque at the counter','GST receipt generated and sent on WhatsApp and email','Cheques tracked from in-hand to deposited to cleared or bounced'],auto:['Reminder with payment link 3 days before and on the due date','Overdue by 2 days: second reminder + call task for accounts','Late fee applied automatically after the grace period','Bounced cheque alert to accounts and centre head'],fields:['Installment amount','Due date','Mode','UTR / cheque no.','Late fee','Receipt no.'],
+  mock:()=>`<div class="card"><div class="mh"><b>Fee card · Kunal Pawar · CLAT</b><span class="chip co">₹17,667 due</span></div>${row('Installment 1','10 Oct · ₹23,333','Paid','cg',2)}${row('Installment 2','15 Dec · ₹23,333','Link sent','co',1)}${row('Installment 3','25 Jan · ₹23,333','Upcoming','cb',0)}</div><div class="wa">Hi Kunal, your installment of ₹23,333 is due on 15 Dec. Pay securely: pay.link/dt2401<small>Sent automatically · 9:00 AM ✓✓</small></div>`,m:[['-40%','overdue fees'],['Same day','receipts'],['0','manual reminders']]},
+ {id:'batch',i:'cal',n:'Batch & timetable',h:'Batches, rooms and faculty without clashes',s:'Allocate students to batches, plan the weekly timetable and publish it to the app. Changes reach students instantly.',own:[4],inv:[3,5],steps:['Centre head creates batches with capacity, timing, room and faculty','Students are allocated at admission or moved later with history kept','Weekly timetable built per batch; clashes for rooms or faculty are flagged','Timetable published to the student app'],auto:['Batch nearly full alert at 90% capacity','Class cancelled or rescheduled → instant app + WhatsApp notice','Faculty gets tomorrow\'s schedule every evening'],fields:['Batch name','Courses','Capacity','Timing','Room','Faculty','Start / end date'],
+  mock:()=>`<div class="card"><div class="mh"><b>Batch occupancy</b></div>${[['Morning A',48,60],['Morning B',55,60],['Afternoon',31,50],['Evening',66,70],['Weekend',42,80]].map(b=>`<div style="margin:8px 0"><div style="display:flex;justify-content:space-between;font-size:13px"><span>${b[0]}</span><b>${b[1]}/${b[2]}</b></div><div class="bar"><i style="width:${b[1]/b[2]*100}%;background:${b[1]/b[2]>.9?'var(--acc)':'var(--pri)'}"></i></div></div>`).join('')}</div>`,m:[['0','room clashes'],['Instant','timetable updates'],['94%','seats filled']]},
+ {id:'attend',i:'check',n:'Attendance',h:'Attendance with parents in the loop',s:'Mark attendance by biometric, QR or a one-tap list. Parents hear about absences the same morning, and low attendance is flagged before it becomes a dropout.',own:[3],inv:[1,5],steps:['Students punch in by biometric or QR at the gate, or faculty marks P/A/L','Late arrivals are marked after the margin time','Leave requests from the app are approved by the front desk','Students below 75% are listed for counsellor calls'],auto:['Absent alert to parent on WhatsApp/SMS within 30 minutes of class start','3 absences in a row → call task for counsellor','Monthly attendance summary to parents'],fields:['Status (P/A/L/Late)','In / out time','Device','Leave reason'],
+  mock:()=>`<div class="card"><div class="mh"><b>Morning A · today</b><span class="chip cg">28 / 32 present</span></div><div class="gd">${Array.from({length:28},(_,i)=>{const s=[4,11,19,24].includes(i)?['A','#e0444b']:i==15?['L','#d98a00']:['P','#12a066'];return `<span style="background:${s[1]}">${s[0]}</span>`}).join('')}</div></div><div class="wa">Dear parent, Atharva was absent from Morning A today (10 Dec). Please contact the centre if this is unexpected.<small>Sent automatically · 7:32 AM ✓✓</small></div>`,m:[['30 min','to parent alert'],['-22%','dropouts'],['0','registers']]},
+ {id:'tests',i:'test',n:'Tests & LMS',h:'Mocks, ranks and study material in one place',s:'Run online or OMR mock tests, publish ranks and solutions, and share recorded lectures and PDFs in the app with download control.',own:[3],inv:[5],steps:['Faculty builds a test from the question bank or imports from Word/Excel','Students attempt online in the app, or OMR sheets are scanned','Scores, ranks, percentiles and section analysis are generated','Recorded lectures, PDFs and live class links are shared by batch'],auto:['Test reminder to the batch the evening before','Result card to student and parent when published','Weak-section students added to an extra doubt session list'],fields:['Test name','Sections','Marking scheme','Negative marking','Score','Rank'],
+  mock:()=>`<div class="card"><div class="mh"><b>Bank PO Mock 12 · leaderboard</b><span class="chip cb">Published</span></div>${row('Diya Rathod','Morning A · 92.0','#1','co',0)}${row('Pranav Joshi','Evening · 88.5','#2','cb',1)}${row('Kavya Shetty','Morning B · 85.0','#3','cb',2)}</div>${kp([['68%','Quant avg'],['74%','Reasoning avg'],['61%','English avg']])}`,m:[['Instant','results'],['5,000+','question bank'],['100%','parents informed']]},
+ {id:'parents',i:'users',n:'Parent updates',h:'Parents who feel informed, not chased',s:'Parents get a monthly progress card, see attendance, fees and results in their app, and are invited to PTMs in a tap.',own:[4],inv:[1,3,5],steps:['Parent gets their own login linked to each child','Monthly progress card: attendance, test scores and faculty remarks','PTM slots booked from the app','Complaints and requests raised as helpdesk tickets'],auto:['Monthly progress card on the 1st of every month','PTM invite and reminder','Ticket unresolved for 48 hours escalates to centre head'],fields:['Parent name & mobile','Relationship','Preferred language','PTM slot','Ticket'],
+  mock:()=>`<div class="card"><div class="mh"><b>Progress card · November</b><span class="chip cb">Sent to parent</span></div>${fm([['Attendance','92%'],['Mocks taken','4 of 4'],['Average score','78.5'],['Best section','Reasoning'],['Fee status','Next due 15 Dec'],['Faculty remark','Very consistent']])}</div>`,m:[['+52','parent NPS'],['1 tap','PTM booking'],['48 hrs','max ticket age']]},
+ {id:'retain',i:'star',n:'Results & referrals',h:'Turn results into your next admissions',s:'When the course ends, issue certificates, record exam results, collect testimonials with consent and turn happy students into referrals and repeat enrolments.',own:[4],inv:[0,5],steps:['Course completion marked; certificate generated with a verification QR','Final exam results recorded for selections and toppers lists','Testimonial and Google review requested from students who opt in','Alumni offered the next course and a referral code'],auto:['Certificate sent on completion','Referral code with reward rules (e.g. ₹2,000 per admission)','Next-course offer to alumni 30 days later','Re-enquiry from an alumnus is flagged as warm'],fields:['Completion date','Final exam result','Selection','Referral code','Consent for testimonial'],
+  mock:()=>`<div class="card"><div class="mh"><b>Referrals this term</b><span class="chip cg">19 admissions</span></div>${row('Aditya Rai','Alumnus · 4 referrals','₹8,000','cg',0)}${row('Sneha Kulkarni','Student · 2 referrals','₹4,000','cg',1)}${row('Omkar Patil','Alumnus · 1 referral','₹2,000','cg',2)}</div><div class="card" style="display:flex;gap:12px;align-items:center"><span class="chip co">Certificate</span><small style="color:var(--mut)">Verification QR · sent to 64 students</small></div>`,m:[['19','referral admissions'],['30%','alumni re-enrol'],['Auto','certificates']]}
+];
+const AUT=[];ST.forEach(s=>s.auto.forEach(a=>AUT.push({st:s,t:a})));
+
+let cur=0;
+/* rail */
+$('#rail').innerHTML=ST.map((s,i)=>`<button role="tab" data-i="${i}" aria-label="${s.n}"><span>${ic(s.i)}</span>${s.n}</button>`).join('');
+$('#rail').addEventListener('click',e=>{const b=e.target.closest('button');if(b){go(+b.dataset.i);document.getElementById('journey').scrollIntoView({behavior:'smooth'})}});
+function go(i){cur=(i+ST.length)%ST.length;const s=ST[cur];
+ document.querySelectorAll('#rail button').forEach((b,j)=>{b.classList.toggle('on',j==cur);b.setAttribute('aria-selected',j==cur)});
+ const who=[...s.own.map(r=>`<span style="background:var(--ink);color:#fff">${ROLES[r]} · owner</span>`),...s.inv.map(r=>`<span>${ROLES[r]}</span>`),'<span style="background:#fff1e8;color:var(--acc)">CRM automation</span>'].join('');
+ $('#exl').innerHTML=`<div class="k">Stage ${cur+1} of ${ST.length} · ${s.n}</div><h3>${s.h}</h3><p>${s.s}</p><div class="who">${who}</div>
+ <div class="blk"><h4>What happens</h4><ol class="steps">${s.steps.map(x=>`<li>${x}</li>`).join('')}</ol></div>
+ <div class="blk"><h4>What the CRM does on its own</h4><div class="autos">${s.auto.map(x=>`<div><b>Auto</b>${x}</div>`).join('')}</div></div>
+ <div class="blk"><h4>Information captured</h4><div class="fields">${s.fields.map(x=>`<span>${x}</span>`).join('')}</div></div>`;
+ $('#exm').innerHTML=s.mock()+kp(s.m)+`<p class="note" style="margin-top:10px">Sample screen and typical targets, not customer results.</p>`;
+ $('#prev').disabled=false;$('#next').textContent=cur==ST.length-1?'Back to first stage →':'Next stage →'}
+$('#prev').onclick=()=>go(cur-1);$('#next').onclick=()=>go(cur+1);
+document.addEventListener('keydown',e=>{if(e.target.closest('input,select,textarea'))return;const r=$('#journey').getBoundingClientRect();if(r.top<innerHeight/2&&r.bottom>innerHeight/2){if(e.key=='ArrowRight')go(cur+1);if(e.key=='ArrowLeft')go(cur-1)}});
+/* auto-play rail until first interaction */
+let auto=setInterval(()=>go(cur+1),3500);$('#rail').classList.add('play');
+const stop=()=>{clearInterval(auto);$('#rail').classList.remove('play')};['click','keydown','touchstart'].forEach(ev=>addEventListener(ev,stop,{once:true}));
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)stop();
+
+/* swimlane */
+$('#swt').innerHTML=`<thead><tr><th style="text-align:left;padding-left:18px">Role</th>${ST.map((s,i)=>`<th data-i="${i}">${s.n}</th>`).join('')}</tr></thead><tbody>`+[...ROLES.map((r,ri)=>`<tr><th>${r}</th>${ST.map(s=>`<td>${s.own.includes(ri)?'<i class="dot d1" title="Owns"></i>':s.inv.includes(ri)?'<i class="dot d2" title="Involved"></i>':''}</td>`).join('')}</tr>`),`<tr><th>CRM automation</th>${ST.map(s=>`<td><i class="dot d3" title="${s.auto.length} automations"></i> <small style="color:var(--mut)">${s.auto.length}</small></td>`).join('')}</tr>`].join('')+'</tbody>';
+$('#swt').addEventListener('click',e=>{const t=e.target.closest('th[data-i]');if(t){stop();go(+t.dataset.i);$('#journey').scrollIntoView({behavior:'smooth'})}});
+
+/* automations */
+const F=['All',...ST.map(s=>s.n)];let af='All';
+const ch=t=>{const c=[];if(/WhatsApp|message|nudge|alert|notice|card|reminder|invite|Certificate|code|offer/i.test(t))c.push('<span class="chip cg">WhatsApp</span>');if(/SMS/.test(t))c.push('<span class="chip cb">SMS</span>');if(/task|call|escalate|approval|flag|list/i.test(t))c.push('<span class="chip co">Task</span>');if(/app/i.test(t))c.push('<span class="chip cb">App</span>');return c.join('')};
+const ra=()=>{$('#afl').innerHTML=F.map(f=>`<button class="${f==af?'on':''}" data-f="${f}">${f}</button>`).join('');$('#ag').innerHTML=AUT.filter(a=>af=='All'||a.st.n==af).map(a=>`<div class="ac"><div class="w">When · <b>${a.st.n}</b></div><div class="t">${a.t}</div><div class="ch">${ch(a.t)}</div></div>`).join('')};ra();
+$('#afl').addEventListener('click',e=>{const b=e.target.closest('button');if(b){af=b.dataset.f;ra()}});
+
+/* roles */
+const RS=[
+ ['Counsellor','Works leads from first call to admission.',['Today\'s follow-ups sorted by score','Missed follow-ups in red','Demo schedule','My conversion this month'],[['18','follow-ups today'],['5','demos booked'],['31%','my conversion']],['Leads','Demos','Convert to admission'],['Fees ledger','Reports','Settings']],
+ ['Front desk','First point of contact for walk-ins, admissions and leave.',['Visitor and walk-in register','Quick enquiry (Alt+E)','Admissions to complete','Leave requests to approve'],[['6','visitors today'],['3','admissions pending'],['4','leave requests']],['Enquiries','Admissions','Visitors','Attendance view'],['Accounts','Discount approval']],
+ ['Accounts','Owns every rupee in and out.',['Dues today and overdue','Cheques to deposit or clear','Collections by mode','Expenses to record'],[['₹48,500','collected today'],['₹7.67 L','due in 3 days'],['4','cheques in hand']],['Fees','Receipts','Expenses','Tally export'],['Lead pipeline','Tests']],
+ ['Faculty','Teaches, marks attendance and runs tests.',['Today\'s classes and rooms','Attendance to mark','Tests to create or grade','Doubts from students'],[['3','classes today'],['1','test to publish'],['7','doubts pending']],['My batches','Attendance','Tests & LMS'],['Fees','Phone numbers','Reports']],
+ ['Centre head','Runs the branch and owns the numbers.',['Branch KPIs and alerts','Approvals: discounts, refunds, leave','Counsellor performance','Batch occupancy'],[['29','admissions MTD'],['92%','follow-ups on time'],['3','approvals waiting']],['Everything in the branch','Approvals','Reports'],['Other branches (unless owner)']],
+ ['Student / parent','Uses the branded mobile app.',['Timetable and live class links','Attendance and test results','Fees due and online payment','Notices, material and doubts'],[['92%','attendance'],['#3','last mock rank'],['15 Dec','next fee due']],['Own profile','Pay fees','Tests','Material'],['Other students']]];
+let rc=0;
+const rr=()=>{$('#rb').innerHTML=RS.map((r,i)=>`<button class="${i==rc?'on':''}" data-i="${i}" role="tab">${r[0]}</button>`).join('');const r=RS[rc];
+ $('#rp').innerHTML=`<div><h3>${r[0]}</h3><p>${r[1]}</p><ul>${r[2].map(x=>`<li>${x}</li>`).join('')}</ul><div class="perm">${r[4].map(x=>`<span class="chip cg">Can access: ${x}</span>`).join('')}${r[5].map(x=>`<span class="chip cr">Hidden: ${x}</span>`).join('')}</div></div><div class="scr"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">${r[0]} home</b><span class="chip cb">Today</span></div><div class="t">${r[3].map(x=>`<div><small>${x[1]}</small><b>${x[0]}</b></div>`).join('')}</div><div class="card" style="margin:0">${r[2].slice(0,3).map((x,i)=>row(x,['Open list','Updated just now','Tap to act'][i],'','',i)).join('')}</div></div>`};rr();
+$('#rb').addEventListener('click',e=>{const b=e.target.closest('button');if(b){rc=+b.dataset.i;rr()}});
+
+/* day */
+const DAY=[['7:00 AM','Students punch in at the gate','Biometric and QR punches mark attendance for Morning A.',0],['7:30 AM','Absent alerts go to parents','4 parents get a WhatsApp alert for today\'s absence.',1],['9:00 AM','Fee reminders with payment links','Students with installments due in 3 days get a link.',1],['10:00 AM','Counsellors start their call list','18 follow-ups each, hottest first; new leads arrive with a brochure already sent.',0],['11:30 AM','Walk-in becomes an admission','Front desk converts the lead, uploads documents, prints the ID card.',0],['1:00 PM','UPI payments reconcile themselves','Receipts are issued and the ledger updates as payments land.',1],['4:00 PM','Mock 12 goes live in the app','Results and ranks publish at 6 PM; parents get the score card.',1],['7:00 PM','Staff submit their daily report','Calls, demos, admissions and collection per person.',0],['8:30 PM','Owner gets the day in one message','Collection, admissions, missed follow-ups and alerts for tomorrow.',1]];
+$('#dayL').innerHTML=DAY.map(d=>`<div class="dr"><div class="tm">${d[0]}</div><div class="ln" style="--c:${d[3]?'var(--acc)':'var(--ink)'}"></div><div class="ev"><b>${d[1]}${d[3]?'<em style="color:var(--acc)">Automatic</em>':''}</b><span>${d[2]}</span></div></div>`).join('');
+
+/* reports */
+$('#rg').innerHTML=[['Which ad source brings admissions?','Leads, demos, admissions and cost per admission by source and campaign.'],['Which counsellor converts best?','Calls, follow-ups on time, demos and admissions per counsellor.'],['How much is due, and from whom?','Outstanding and overdue fees with ageing buckets and reminders sent.'],['Are batches full?','Occupancy by batch and course, with waitlists and seat forecast.'],['Who is about to drop out?','Low attendance, falling scores and unpaid fees together.'],['How are students performing?','Mock trends, section-wise averages and rank movement.'],['Is the branch profitable?','Collections vs expenses and salaries, month by month.'],['How do branches compare?','Admissions, collection and attendance side by side.']].map(r=>`<div class="rc"><h3>${r[0]}</h3><p>${r[1]}</p><div class="q">Included report →</div></div>`).join('');
+
+/* faq */
+$('#faqL').innerHTML=[['Can it handle both classroom and online students?','Yes. Classroom batches and online-only courses sit side by side, with attendance, tests and fees for both.'],['Can I set different fee plans for the same course?','Yes. Each admission can have its own installment plan, discount and scholarship, within limits you set per role.'],['Does it work with our biometric machine?','eSSL and ZKTeco devices are supported, as well as QR check-in through the app. Manual marking always works as a fallback.'],['Can parents see fees and attendance?','Yes, through their own login in the branded app, with each child linked to one parent account.'],['We run several branches. Can each manage itself?','Yes. Each branch has its own staff, batches and accounts; owners see a combined view.'],['Can we import our existing students and dues?','Yes. We import students with fee balances, open enquiries and batches from Excel or your old software on Day 1.'],['Do you support JEE / NEET / CA / board-exam tuition as well?','Yes. Courses, subjects, test patterns and fee plans are configurable for any exam or class.']].map(q=>`<details><summary>${q[0]}</summary><p>${q[1]}</p></details>`).join('');
+/* forms: saved in the CRM (POST /api/website/enquiries); shown on /ops */
+async function sendEnquiry(form,data,msg,okText){const btn=form.querySelector('button');if(btn.disabled)return;btn.disabled=true;msg.textContent='Sending…';
+ try{const r=await fetch('/api/website/enquiries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...data,website:form.elements.website.value,page:location.pathname})});
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof j.error=='string'?j.error:'');msg.textContent=okText;form.reset()}
+ catch(e){msg.textContent=(e.message||'Sorry, we could not send your request right now.')+' You can also reach us at info@deepshitech.com or 022 6962 2225.'}
+ finally{btn.disabled=false}}
+$('#cf').addEventListener('submit',e=>{e.preventDefault();const f=e.target.elements;sendEnquiry(e.target,{kind:'free_trial',name:f.name.value,mobile:f.mobile.value,industry:'Coaching institute',team_size:f.size.value},$('#cfMsg'),'Thanks! We will call you within one working day to set up your free trial.')});
+
+/* ways to run coaching */
+$('#waysG').innerHTML=[
+ ['Teaching modes','Run any mix in the same system.',['Classroom batches','Live online classes','Hybrid','Recorded courses','One-to-one','Home tuition','Doubt-clearing sessions','Weekend batches']],
+ ['Course types','Price and schedule each one differently.',['Regular / long-term','Crash course','Foundation (Class 6–10)','Test series only','Repeater / droppers batch','Scholarship test','Summer / vacation camp','Subject-wise tuition']],
+ ['Exams & segments','Configure subjects, patterns and fees.',['JEE / NEET','Board exams (CBSE, ICSE, State)','Banking & SSC','UPSC / MPSC','CAT / MBA CET','CLAT / IPMAT','CA / CS / CMA','Spoken English & languages']],
+ ['Admission channels','Every path ends in the same student record.',['Walk-in counselling','Online self-admission form','Seminar & workshop','Scholarship test result','School / college tie-up','Referral & alumni','Agent / channel partner','Franchise centre']],
+ ['Fee models','Mix models across courses and students.',['One-time full payment','Installments','Monthly / subscription','Per-subject fees','EMI via finance partner','Scholarship & concession','Sibling / group discount','Late fee & penalty']],
+ ['Payment ways','Every mode lands in the same ledger.',['UPI & payment links','Card / net banking','Cash at counter','Cheque & post-dated cheque','Bank transfer (NEFT/IMPS)','Wallet / app payment','Auto-debit','Refunds & adjustments']],
+ ['Attendance ways','Pick per batch or per branch.',['Biometric device','QR code at gate','Face check-in on tablet','Teacher marks in app','Online class auto-attendance','RFID card','Staff shift attendance','Leave requests']],
+ ['Business setups','From a single room to a national brand.',['Single centre','Multi-branch','Franchise network','Integrated school programme','Online-only academy','Tutor marketplace','Library / study centre','Hostel & transport add-on']]
+].map(w=>`<div class="wy"><h3>${w[0]}</h3><p>${w[1]}</p><div class="cs">${w[2].map(x=>`<span>${x}</span>`).join('')}</div></div>`).join('');
+
+/* full feature catalog: items starting with + are new */
+const MODS=[
+ ['Dashboard','Home screen with today\'s numbers and lists','#6f05f3',['Income & expenses – 7 days and last month','Enquiry & registration – 7 days and last month','Expected income – next 7 days','Today\'s, 7-day and monthly summary','Today\'s lead, enquiry and student follow-ups','Today\'s installments due','PDC (cheque) queue','Total running batches','Today\'s birthdays','Pending leave list','Today\'s schedule','Attendance special cases & last-30-days present report','Shortcut keys panel (F1–F9)','+Smart insights (missed follow-ups, dues, low attendance)','+Role-wise dashboards','+Branch switcher & combined view','+Ctrl+K global search','+Customisable widgets']],
+ ['Leads','Marketing leads before they become enquiries','#7a5af5',['Add lead','Lead list & my lead list','Lead follow-up list & my follow-ups','+Kanban pipeline with drag and drop','+Lead scoring (hot / warm / cold)','+Auto-capture from Meta & Google lead ads','+Justdial / Sulekha / IndiaMART import','+Website form & chat widget','+IVR / missed-call leads','+Round-robin & rule-based assignment','+Duplicate detection on mobile','+Campaign & UTM tracking','+Lost-reason analysis']],
+ ['Enquiries & counselling','Walk-ins, calls and counselling follow-ups','#ff6b1a',['Quick enquiry form','Full enquiry form (personal, guardian, address, school/college, class, board, medium, semester, branch)','Interested courses with course bifurcation','Gross & committed amount','Previous class percentage','Next call date & follow-ups','Enquiry list & my enquiry list','Missed follow-up list','Colour-coded enquiry status','Import enquiries from Excel','+Click-to-call with call recording','+WhatsApp chat from the enquiry','+Demo / trial class booking','+Counselling script & objection notes','+Escalation of missed follow-ups','+Brochure & fee structure auto-send','+Online self-admission link']],
+ ['Students & admissions','Registration to alumni','#12a066',['Student registration','Student list & my student list','Student follow-up list','Upload student data (batch-wise or one-to-one)','Uploaded documents list','News & events','Study links','Feedback list','Import students from Excel','+One-click convert enquiry to admission','+Document checklist & verification','+Discount approval workflow','+ID card generator','+Certificate generator with verification QR','+Batch / course transfer with history','+Hold, drop-out and quit reasons','+Sibling linking','+Alumni & referral codes','+Student 360° timeline']],
+ ['Batches & timetable','Batches, schedules, rooms and faculty','#0891b2',['Batch master (name, courses, dates, status)','Batch schedule by weekday','Today\'s schedules','Prepare calendar & save','+Weekly timetable grid','+Room & faculty clash detection','+Batch capacity & waitlist','+Substitute faculty','+Holiday calendar','+Publish timetable to app','+Class cancel / reschedule alerts']],
+ ['Attendance','Students and staff','#d98a00',['Add attendance & attendance list','Punch monitor','Batch / shift-wise attendance','Multiple in/out punches','Margin time & time-interval rules','Student attendance notify (email / SMS / app)','Import attendance from Excel','+Biometric device sync (eSSL, ZKTeco)','+QR and face check-in','+Absent alert to parents on WhatsApp','+Late marking','+Leave requests from app','+Low-attendance alerts & dropout risk','+Online class auto-attendance']],
+ ['Fees & payments','Fee plans, collection and receipts','#e0444b',['Fees status list (installments)','First / recent payment search','Today\'s installment list','Income list, today\'s and my income','PDC (post-dated cheque) list','Penalty list','+Installment plan builder','+Razorpay / UPI payment links','+Auto reminders before due date','+GST invoices & receipts','+Auto late fee','+Scholarships, concessions & sibling discount','+EMI / loan partner tracking','+Refund workflow with approval','+Cheque bounce tracking','+Dues ageing report','+Receipt on WhatsApp']],
+ ['Accounts','Income, expenses and books','#6f05f3',['Income list','Transaction list (credit / debit)','Add expense & expense list','Expense types & categories','Payment mode tracking','Office bank accounts','Financial session','+Cash book & day book','+Bank reconciliation','+Vendor payments','+Profit & loss by branch','+Tally export','+Petty cash']],
+ ['Tests & exams','Question bank, tests and results','#7a5af5',['Add question (subject, chapter, topic, difficulty, language, tag, type)','Rich-text questions and options with images','Import questions from Word','Question list','Add test (online / offline, sections, section-wise timing)','Test list','Online test users (guest)','Add assignment, assignment list, my assignments','Question report list','+Negative marking schemes','+OMR sheet scanning','+Auto ranks & percentiles','+Section-wise analysis','+Result card to parents','+Scholarship test with auto-shortlist','+Practice mode & bookmarks','+Anti-cheating (tab switch, randomise)']],
+ ['LMS & online classes','Videos, material and live classes','#12a066',['Add lecture & lecture list','Label master','Public users list','Public LMS dashboard builder (slider, banner, scrollers, notice board, courses)','Live streaming list','Premium / paid lectures','Add in store & notification','+Zoom / Google Meet integration','+Recorded video with watch tracking','+PDF notes with download control','+Doubt forum','+Sell online courses','+Course store with payment']],
+ ['Communication','SMS, email, WhatsApp and app','#ff6b1a',['SMS templates','Email templates','Notification templates','Short codes','Bulk SMS & email','+WhatsApp Business API','+Approved template management','+Broadcast to segments','+Scheduled campaigns','+Delivery & read reports','+Two-way WhatsApp inbox','+Automation rules (when → then)']],
+ ['Parent & student app','Branded mobile app','#0891b2',['Student login','+Parent login with multiple children','+Timetable & live class links','+Attendance & leave','+Fees due & online payment','+Test attempts & results','+Study material & videos','+Notices & circulars','+Doubts & helpdesk','+Push notifications','+Your logo and colours']],
+ ['HR & payroll','Staff, leave and salary','#d98a00',['Add employee & employee list','Apply leave, leave list, my leaves','My salary & issue salary','Employee shift, department, grade, category, position','Payroll category','Document types & additional details','+Staff biometric attendance','+Salary slips','+Faculty lecture-hour tracking','+PF / PT / TDS deductions','+Faculty performance & ratings']],
+ ['Tasks & DSR','Team work and daily reporting','#e0444b',['Create DSR team & team list','Add DSR (questionnaire)','DSR list','Scheduler list','+Task board with owners and due dates','+Daily report auto-filled from activity','+Counsellor targets & leaderboard']],
+ ['Front office','Visitors, contacts and helpdesk','#6f05f3',['Visitor list','Add contact & contact list','Contact groups','+Visitor check-in / check-out','+Helpdesk tickets with SLA','+Feedback & NPS surveys','+Complaint escalation']],
+ ['Library','Books and issue/return','#7a5af5',['Library module','+Book catalogue with rack location','+Issue / return with due dates','+Overdue fines','+Barcode scanning']],
+ ['Assets & inventory','Equipment and stock','#12a066',['Assets module','+AMC & warranty reminders','+Study kit & book stock','+Reorder alerts','+Vendor list']],
+ ['Placement','Companies, drives and placed students','#ff6b1a',['Placement list','Company type, add company, company list, domain','Facilities & benefits','Dropout reasons','+Drive scheduling','+Eligibility filters','+Placed students report']],
+ ['Client CRM','For B2B deals (schools, corporates)','#0891b2',['Add client & client list','Project list','+Proposal & quotation','+B2B deal pipeline']],
+ ['Reports & analytics','Every number an owner needs','#d98a00',['KPI report','Daily business report','Monthly / yearly report','Business analytics','Service performance','Student fees report (received, cleared, cheque, taxes, refund, fee/EMI)','Student overall report','Overall system report','Transaction report','Enquiry vs registration','Course-wise & batch-wise report','Fees due report','Source-wise report','+Source ROI & cost per admission','+Counsellor conversion report','+Dropout risk report','+Branch comparison','+Scheduled email reports','+Excel / PDF export']],
+ ['Masters & settings','Lists and configuration','#e0444b',['Class, subject, course, batch','School / college, university / board','Enquiry source, notes, student project, quit reason','Country, state, city, area, sub-area, tag','Financial session','Test subject, chapter, topic, language','Leave type, shift, department, grade, religion, occupation, bank, language, fluency','Expense type, contact group','+Roles & permissions per branch','+Custom fields','+Receipt & invoice format','+Audit log','+Data backup & export','+Subscription & usage (rental plan)']]
+];
+let fmd='all',fq='',fxo=false;
+const total=MODS.reduce((a,m)=>a+m[3].length,0),nw=MODS.reduce((a,m)=>a+m[3].filter(x=>x[0]=='+').length,0);
+$('#fstat').textContent=total+'+';
+const hl=(t)=>{if(!fq)return t;const i=t.toLowerCase().indexOf(fq);return i<0?t:t.slice(0,i)+'<mark>'+t.slice(i,i+fq.length)+'</mark>'+t.slice(i+fq.length)};
+function rm(){let shown=0;const html=MODS.map(m=>{const items=m[3].filter(x=>(fmd=='all'||x[0]=='+')&&(!fq||x.toLowerCase().includes(fq)||m[0].toLowerCase().includes(fq)));if(!items.length)return '';shown+=items.length;
+ return `<details class="md" ${fxo||fq?'open':''}><summary><span class="ic" style="background:${m[2]}">${m[0].split(/[ &]+/).filter(Boolean).slice(0,2).map(x=>x[0]).join('').toUpperCase()}</span><span class="tx"><h3>${m[0]}</h3><small>${m[1]}</small></span><span class="n">${items.length}</span></summary><ul>${items.map(x=>{const n=x[0]=='+',t=n?x.slice(1):x;return `<li class="${n?'nw':''}"><span>${hl(t)}${n?' <span class="chip cn">New</span>':''}</span></li>`}).join('')}</ul></details>`}).join('');
+ $('#mods').innerHTML=html||'<div class="fem">No feature matches that search. Ask us: if it\'s part of running an institute, we can add it.</div>';
+ $('#fcnt').textContent=`${shown} of ${total} features · ${nw} new`}
+rm();
+$('#fq').addEventListener('input',e=>{fq=e.target.value.trim().toLowerCase();rm()});
+$('#fmode').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;fmd=b.dataset.m;$('#fmode').querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));rm()});
+$('#fx').onclick=()=>{fxo=!fxo;$('#fx').textContent=fxo?'Collapse all':'Expand all';rm()};
+go(0);
+}
+</script>
+<script src="/whatsapp-widget.js" defer></script>
+</body>
+</html>

@@ -56,6 +56,7 @@ const KNOWN_GAPS: Record<string, string> = {
   jobs: 'add institute_id + RLS, or keep as ops-only with a written reason',
   failed_jobs: 'add institute_id + RLS, or keep as ops-only with a written reason',
   outbox_events: 'global hand-off ledger; enqueue/dispatch is service-only and inspection is ops-only',
+  website_enquiries: 'prospects from the public website, before any institute exists; insert-only from the form, read is ops-only',
   pending_video_uploads: 'global quota reservations; creation/completion is ops-only and records contain no institute rows',
 };
 
@@ -63,7 +64,11 @@ const IGNORED_TABLES = ['schema_migrations', '_migrations', 'migrations'];
 
 /** Routes that are public on purpose. Keep this list short. */
 const PUBLIC_ROUTES: Record<string, string> = {
-  'GET /': 'public page',
+  'GET /': 'public marketing website (static page)',
+  'GET /coaching': 'public marketing website (static page)',
+  'GET /app': 'CRM login page (static); its data calls need login',
+  'GET /login': 'redirect to /app',
+  'POST /api/website/enquiries': 'public website demo/trial form: insert-only, validated, honeypot + IP rate limit; reads are ops-only',
   'GET /pay': 'public payment page',
   'GET /health': 'health check',
   'GET /ready': 'readiness check',
