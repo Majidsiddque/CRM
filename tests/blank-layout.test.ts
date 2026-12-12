@@ -39,6 +39,6 @@ describe('blank CRM layout shell (design tokens only)', () => {
       expect(crmHtml).toContain(token);
     }
     expect(crmHtml).toContain('id="auth-screen"');
-    expect(crmHtml).toContain('id="track"');
+    expect(crmHtml).toContain('id="view"');
   });
 });

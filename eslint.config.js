@@ -11,4 +11,15 @@ export default [
       globals: { process: 'readonly', console: 'readonly', fetch: 'readonly' },
     },
   },
+  {
+    // CRM screens: browser ES modules (public/crm/).
+    files: ['public/crm/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: {
+        document: 'readonly', window: 'readonly', location: 'readonly', history: 'readonly', localStorage: 'readonly',
+        Node: 'readonly', URLSearchParams: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', queueMicrotask: 'readonly',
+      },
+    },
+  },
 ];

@@ -88,9 +88,21 @@ npm run build
 
 After starting the development server (`npm run dev`), open http://localhost:3000/app in your browser. The root URL http://localhost:3000 is the public Clientory website; its **Login** buttons lead to /app.
 
+### What is in the CRM
+
+After signing in you get a sidebar with five screens (all data is limited to your institute by row-level security):
+
+- **Dashboard**: fees collected (today, this month), outstanding and overdue dues, open leads, follow-ups due, admissions, and charts for collections, admissions and lead sources.
+- **Leads**: a board or list of enquiries through the stages New → Contacted → Counselling / demo → Admitted. Each lead has a timeline of calls, WhatsApp messages, visits and notes, a next follow-up date, and can be marked lost, reopened, or admitted as a student with a fee plan.
+- **Students**: searchable list with fee balances; each profile shows contact and guardian details, batch, fee plans with instalments, and payments.
+- **Courses & batches**: course fees and durations, batches with timing, start date and capacity.
+- **Fees**: dues (due now, overdue, all balances) and payments received, with printable receipts. Payments are never deleted; an admin can void one with a reason.
+
+Roles: VIEWER can read; STAFF can add and edit leads, students, batches and payments; ADMIN can also manage courses, delete records and void receipts. The screens live in `public/crm/` (plain ES modules, no build step) and the API in `src/crm/`. Migration 016 adds the tables.
+
 ### Website enquiries
 
-The website's "Get a demo call" and "Try for free" forms post to `POST /api/website/enquiries` (validated, honeypot, 5 per IP per 10 minutes) and are saved in the `website_enquiries` table (migration 015). See them in the **Website enquiries** table at `/ops` (needs the ops token) or via `GET /api/ops/enquiries`. Site files: `public/home.html`, `public/coaching.html`, `public/assets/`.
+The website's "Get a demo call" and "Try for free" forms post to `POST /api/website/enquiries` (validated, honeypot, 5 per IP per 10 minutes) and are saved in the `website_enquiries` table (migration 015). See them in the **Website enquiries** table at `/ops` (needs the ops token) or via `GET /api/ops/enquiries`. Site files: `public/home.html`, `public/coaching.html`, `public/assets/`. If `WEBSITE_LEADS_INSTITUTE_ID` is set to an institute id, each website enquiry also becomes a lead (source "Website", follow-up today) in that institute's CRM.
 
 ### 🔒 Security Demo Page
 
@@ -189,32 +201,52 @@ GET /api/payment-links/:id/status?institute=<uuid>
 Response: { paid: boolean, payment: { razorpay_payment_id, amount_paise, currency, status, created_at } | null }
 ```
 
+All CRM routes need a signed-in session (`Authorization: Bearer <access token>`); the institute comes from the session.
+
 ### Dashboard
 ```
 GET /api/dashboard
-Headers: X-Institute-Id: <institute_uuid>
+GET /api/institute
+```
+
+### Leads (enquiries)
+```
+GET    /api/enquiries?view=open|won|lost|all&due=today|overdue|upcoming&source=&stage=&q=
+GET    /api/enquiries/:id
+POST   /api/enquiries
+PATCH  /api/enquiries/:id
+PATCH  /api/enquiries/:id/advance
+POST   /api/enquiries/:id/activities
+POST   /api/enquiries/:id/lost
+POST   /api/enquiries/:id/reopen
+POST   /api/enquiries/:id/convert
+DELETE /api/enquiries/:id
 ```
 
 ### Students
 ```
-GET /api/students?search=&status=&page=0&pageSize=8
-POST /api/students
+GET    /api/students?search=&status=&course=&batch_id=&dues=1&page=0&pageSize=25
+GET    /api/students/:id
+POST   /api/students
+PATCH  /api/students/:id
 DELETE /api/students/:id
-Headers: X-Institute-Id: <institute_uuid>
 ```
 
-### Courses
+### Courses and batches
 ```
-GET /api/courses
-Headers: X-Institute-Id: <institute_uuid>
+GET    /api/courses           POST /api/courses    PATCH /api/courses/:id    DELETE /api/courses/:id
+GET    /api/batches?course_id= POST /api/batches   PATCH /api/batches/:id    DELETE /api/batches/:id
 ```
 
-### Enquiries
+### Fees
 ```
-GET /api/enquiries
-POST /api/enquiries
-PATCH /api/enquiries/:id/advance
-Headers: X-Institute-Id: <institute_uuid>
+GET    /api/fees/dues?filter=due|overdue|all
+POST   /api/fee-plans
+DELETE /api/fee-plans/:id
+GET    /api/fee-payments?from=&to=&mode=&student_id=
+POST   /api/fee-payments
+GET    /api/fee-payments/:id
+POST   /api/fee-payments/:id/void
 ```
 
 ### Payment Links
@@ -331,6 +363,7 @@ GitHub Actions automatically:
 | `RAZORPAY_KEY_ID` | Razorpay test API key | Yes |
 | `RAZORPAY_KEY_SECRET` | Razorpay test secret | Yes |
 | `RAZORPAY_WEBHOOK_SECRET` | Webhook HMAC secret | Yes |
+| `WEBSITE_LEADS_INSTITUTE_ID` | Institute that receives website enquiries as CRM leads | No |
 
 ## Testing Payments
 
