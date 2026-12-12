@@ -902,6 +902,11 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'auth_validate_password_reset',
     'auth_revoke_password_reset',
     'auth_complete_password_reset',
+    // Team management (migration 017)
+    'auth_list_institute_members',
+    'auth_list_pending_invitations',
+    'auth_revoke_invitation',
+    'auth_update_member',
   ];
 
   const internalAuthFunctions = new Set([
@@ -909,6 +914,7 @@ describe('Database-level authentication hardening (migration 005 auth_executor &
     'auth_lock_user_credentials',
     'auth_resolve_invitation_institute',
     'auth_resolve_password_reset_user',
+    'auth_team_actor', // migration 017: session check shared by the team functions
   ]);
 
   it('denies app_user direct access to auth tables AND revokes EXECUTE on ALL auth_* functions', async () => {

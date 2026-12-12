@@ -16,6 +16,9 @@ import { leadRoutes } from './crm/leads.js';
 import { studentRoutes } from './crm/students.js';
 import { courseRoutes } from './crm/courses.js';
 import { feeRoutes } from './crm/fees.js';
+import { attendanceRoutes } from './crm/attendance.js';
+import { taskRoutes } from './crm/tasks.js';
+import { teamRoutes } from './crm/team.js';
 import {
   requireAuth,
   requireOps,
@@ -191,6 +194,8 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
   // The CRM app (login screen when signed out).
   app.get('/app', (_req, res) => res.sendFile('crm.html', { root: 'public' }));
   app.get('/login', (_req, res) => res.redirect(302, '/app'));
+  // Staff invitation page; the token travels in the URL fragment, which browsers never send to the server.
+  app.get('/invite', (_req, res) => res.sendFile('invite.html', { root: 'public' }));
 
   app.get('/health', (_req, res) => res.json({ status: 'running' }));
 
@@ -312,12 +317,15 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
   );
 
   // CRM: dashboard, leads, students, courses & batches, fees (src/crm/).
-  const crm = { asInstitute, authenticated };
+  const crm = { asInstitute, authenticated, authPool };
   app.use(dashboardRoutes(crm));
   app.use(leadRoutes(crm));
   app.use(studentRoutes(crm));
   app.use(courseRoutes(crm));
   app.use(feeRoutes(crm));
+  app.use(attendanceRoutes(crm));
+  app.use(taskRoutes(crm));
+  app.use(teamRoutes(crm));
 
   // Attack endpoint for testing RLS data isolation - ONLY enabled in test mode
   if (process.env.NODE_ENV === 'test') {

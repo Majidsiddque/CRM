@@ -17,7 +17,7 @@ export default [
     languageOptions: {
       sourceType: 'module',
       globals: {
-        document: 'readonly', window: 'readonly', location: 'readonly', history: 'readonly', localStorage: 'readonly',
+        document: 'readonly', window: 'readonly', location: 'readonly', history: 'readonly', localStorage: 'readonly', navigator: 'readonly',
         Node: 'readonly', URLSearchParams: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', queueMicrotask: 'readonly',
       },
     },
