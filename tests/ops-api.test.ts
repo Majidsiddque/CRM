@@ -36,7 +36,7 @@ afterAll(async () => {
   else process.env.OPS_TOKEN = oldToken;
 });
 
-const endpoints = ['/api/ops/punches', '/api/ops/storage', '/api/videos', '/api/ops/registrations', '/api/ops/status', '/api/ops/jobs', '/api/ops/payments'];
+const endpoints = ['/api/ops/punches', '/api/ops/storage', '/api/videos', '/api/ops/registrations', '/api/ops/status', '/api/ops/jobs', '/api/ops/payments', '/api/ops/enquiries'];
 describe('operator read-only endpoints', () => {
   it('serves the new dashboard page', async () => {
     const response = await fetch(base + '/ops');

@@ -405,13 +405,16 @@ describe('Frontend HTML & auth-client static security checks', () => {
     expect(payHtml).not.toContain('?institute=${encodeURIComponent(inst)}');
   });
 
-  it('serves /, /pay, and /auth-client.js live and emits HttpOnly/SameSite/Secure cookie attributes', async () => {
-    const [crmRes, payRes, jsRes] = await Promise.all([
+  it('serves /, /app, /pay, and /auth-client.js live and emits HttpOnly/SameSite/Secure cookie attributes', async () => {
+    const [siteRes, crmRes, payRes, jsRes] = await Promise.all([
       fetch(`${base}/`),
+      fetch(`${base}/app`),
       fetch(`${base}/pay`),
       fetch(`${base}/auth-client.js`),
     ]);
+    expect(siteRes.status).toBe(200);
     expect(crmRes.status).toBe(200);
+    expect(await crmRes.text()).toContain("from '/auth-client.js'");
     expect(payRes.status).toBe(200);
     expect(jsRes.status).toBe(200);
     expect(await jsRes.text()).toContain('createCrmAuthClient');

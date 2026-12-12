@@ -10,6 +10,7 @@ import { opsApi } from './ops-api.js';
 import { asInstitute as runAsInstitute } from './db/tenant.js';
 import { metaWebhookRoutes } from './messaging/webhooks/metaWebhook.js';
 import { getSiteConfig } from './siteConfig.js';
+import { websiteEnquiryRoutes } from './websiteEnquiries.js';
 import {
   requireAuth,
   requireOps,
@@ -139,6 +140,7 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
   app.use(videoRoutes(pool));
   app.use(opsApi(pool));
   app.use(metaWebhookRoutes(pool));
+  app.use(websiteEnquiryRoutes(pool));
   app.use(express.static('public'));
   app.use(express.json());
   app.use(authRoutes(authPool, options.auth));
@@ -177,8 +179,13 @@ export function createApp(pool: pg.Pool, options: CreateAppOptions = {}): Expres
     } catch (e) { res.status(400).json({ error: (e as Error).message }); }
   });
 
-  // Root route serves the CRM app
-  app.get('/', (_req, res) => res.sendFile('crm.html', { root: 'public' }));
+  // Public Clientory marketing website (home + coaching workflow page).
+  app.get('/', (_req, res) => res.sendFile('home.html', { root: 'public' }));
+  app.get('/coaching', (_req, res) => res.sendFile('coaching.html', { root: 'public' }));
+
+  // The CRM app (login screen when signed out).
+  app.get('/app', (_req, res) => res.sendFile('crm.html', { root: 'public' }));
+  app.get('/login', (_req, res) => res.redirect(302, '/app'));
 
   app.get('/health', (_req, res) => res.json({ status: 'running' }));
 
