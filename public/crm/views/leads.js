@@ -7,6 +7,8 @@ import {
   relDay, section, table, toast, today,
 } from '../ui.js';
 
+import { taskCard } from './tasks.js';
+
 const stageTone = ['info', 'warn', 'pri', 'ok'];
 const ACTIVITY_LABELS = { note: 'Note', call: 'Call', whatsapp: 'WhatsApp', visit: 'Visit', stage: 'Update', follow_up: 'Follow-up' };
 
@@ -174,7 +176,8 @@ export async function leadDetailView(ctx) {
         h('small', null, `${a.created_by_name || 'System'} · ${dateTime(a.created_at)}`)),
       h('p', null, a.body)))) : empty('No activity yet'));
 
-  ctx.el.append(stepper, h('div', { class: 'detail' }, h('div', { class: 'detail-side' }, info), h('div', { class: 'detail-main' }, logForm, timeline)));
+  const tasks = await taskCard(ctx, { lead_id: lead.id, lead_name: lead.name });
+  ctx.el.append(stepper, h('div', { class: 'detail' }, h('div', { class: 'detail-side' }, info, tasks), h('div', { class: 'detail-main' }, logForm, timeline)));
 }
 
 async function editLead(lead, done) {

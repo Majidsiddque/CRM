@@ -1,4 +1,5 @@
 import type { Request, RequestHandler, Response } from 'express';
+import type pg from 'pg';
 import type { PoolClient } from 'pg';
 import type { AuthenticatedRequest, AuthContext } from '../auth/middleware.js';
 
@@ -9,6 +10,8 @@ export interface CrmDeps {
   asInstitute: AsInstitute;
   /** requireAuth(authPool): verifies the JWT and the live session. */
   authenticated: RequestHandler;
+  /** Pool for the auth runtime role (team management goes through its functions). */
+  authPool: pg.Pool;
 }
 
 /** An error whose message is safe to show to the user. */
@@ -39,7 +42,16 @@ export function route(
         res.status(error.status).json({ error: error.message });
         return;
       }
-      const pg = error as { code?: string; constraint?: string };
+      const pg = error as { code?: string; constraint?: string; message?: string };
+      const known = pg.constraint ? CONSTRAINT_MESSAGES[pg.constraint] : undefined;
+      if (known) {
+        res.status(400).json({ error: known });
+        return;
+      }
+      if (pg.code === '42501') {
+        res.status(403).json({ error: 'insufficient permissions' });
+        return;
+      }
       if (pg.code === '23503') {
         res.status(400).json({ error: 'This record is still in use (for example it has payments), so it cannot be removed.' });
         return;
@@ -53,6 +65,12 @@ export function route(
     });
   };
 }
+
+/** Friendly messages for unique constraints a user can actually hit. */
+const CONSTRAINT_MESSAGES: Record<string, string> = {
+  uq_students_institute_attendance_pin: 'That attendance PIN is already used by another student.',
+  uq_attendance_devices_serial: 'This machine is already linked to an institute.',
+};
 
 // ---------------------------------------------------------------- input parsing
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

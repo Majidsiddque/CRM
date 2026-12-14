@@ -74,6 +74,8 @@ export async function studentFields(s = {}, { withStatus = true } = {}) {
         field({ label: 'Parent / guardian phone', name: 'guardian_phone', value: s.guardian_phone, ...PHONE }),
         field({ label: 'City', name: 'city', value: s.city, max: 100 }),
         field({ label: 'Address', name: 'address', value: s.address, max: 500 }),
+        field({ label: 'Attendance machine PIN', name: 'attendance_pin', value: s.attendance_pin, max: 50, pattern: '[A-Za-z0-9]{1,50}',
+          hint: 'The user number enrolled on the biometric machine.', msg: 'The attendance PIN must be letters and digits only.' }),
         field({ label: 'Notes', name: 'notes', type: 'textarea', value: s.notes, wide: true, max: 2000 }),
       )));
 }
@@ -81,7 +83,7 @@ export async function studentFields(s = {}, { withStatus = true } = {}) {
 /** Empty strings become null so the server clears optional fields. */
 export function cleanStudent(v) {
   const out = {};
-  for (const k of ['name', 'phone', 'course', 'batch_id', 'status', 'joined', 'email', 'date_of_birth', 'guardian_name', 'guardian_phone', 'city', 'address', 'notes']) {
+  for (const k of ['name', 'phone', 'course', 'batch_id', 'status', 'joined', 'email', 'date_of_birth', 'guardian_name', 'guardian_phone', 'city', 'address', 'notes', 'attendance_pin']) {
     if (k in v) out[k] = v[k] === '' ? null : v[k];
   }
   if (out.joined === null) delete out.joined;

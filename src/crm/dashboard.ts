@@ -63,6 +63,36 @@ export function dashboardRoutes({ asInstitute, authenticated }: CrmDeps): expres
       const latestStudents = await c.query(
         "select id, name, course, status, to_char(joined, 'YYYY-MM-DD') as joined from students order by joined desc, created_at desc limit 6",
       );
+      const attendance = (await c.query(
+        `with p as (
+           select distinct employee_pin from punches
+            where device_serial in (select serial from attendance_devices)
+              and corrected_time >= ($1::date::timestamp at time zone 'Asia/Kolkata')
+              and corrected_time < (($1::date + 1)::timestamp at time zone 'Asia/Kolkata'))
+         select count(*)::int as total,
+                count(*) filter (where coalesce(m.status, case when p.employee_pin is not null then 'Present' end) in ('Present', 'Late'))::int as present,
+                count(*) filter (where m.status = 'Absent')::int as absent,
+                count(*) filter (where m.status is null and p.employee_pin is null)::int as unmarked
+           from students s
+           left join attendance_marks m on m.student_id = s.id and m.day = $1
+           left join p on p.employee_pin = s.attendance_pin
+          where s.status = 'Active'`,
+        [today],
+      )).rows[0];
+      const myTasks = await c.query(
+        `select t.id, t.title, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.priority, e.name as lead_name, s.name as student_name
+           from tasks t left join enquiries e on e.id = t.lead_id left join students s on s.id = t.student_id
+          where t.done_at is null and t.assigned_to = $1
+          order by t.due_date nulls last, case t.priority when 'High' then 0 when 'Normal' then 1 else 2 end, t.created_at limit 6`,
+        [req.auth.userId],
+      );
+      const taskCounts = (await c.query(
+        `select count(*) filter (where done_at is null)::int as open,
+                count(*) filter (where done_at is null and due_date <= $1)::int as due,
+                count(*) filter (where done_at is null and assigned_to = $2)::int as mine
+           from tasks`,
+        [today, req.auth.userId],
+      )).rows[0];
       const plans = await loadPlans(c, null);
       const outstanding = plans.reduce((s, p) => s + p.balance_paise, 0);
       const overdue = plans.reduce((s, p) => s + (p.overdue_days > 0 ? p.due_now_paise : 0), 0);
@@ -80,6 +110,9 @@ export function dashboardRoutes({ asInstitute, authenticated }: CrmDeps): expres
         follow_ups: followUps.rows,
         recent_payments: recentPayments.rows,
         latest_students: latestStudents.rows,
+        attendance_today: attendance,
+        my_tasks: myTasks.rows,
+        tasks: taskCounts,
         today,
       };
     });

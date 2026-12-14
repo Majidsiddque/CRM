@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Join your team · Clientory</title>
+<link rel="icon" href="/assets/clientory-mark.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f7f6fa;--surf:#fff;--ink:#0b0b0f;--mute:#5f6474;--line:#e9e8ef;--pri:#6f05f3;--pri2:#5a00d1;--pri50:#f3eaff;--bad:#c4213b;--ok:#13804b;
+  --serif:"Instrument Serif",Georgia,serif;--sans:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:radial-gradient(1200px 600px at 10% -10%,var(--pri50),transparent),var(--bg);color:var(--ink);font:14.5px/1.5 var(--sans)}
+main{min-height:100vh;display:grid;place-items:center;padding:20px}
+.card{width:min(440px,100%);background:var(--surf);border:1px solid var(--line);border-radius:22px;padding:32px;box-shadow:0 10px 40px rgba(16,12,40,.08)}
+.card img{height:34px;margin-bottom:22px}
+h1{font:400 32px/1.1 var(--serif);margin:0 0 6px}
+p{color:var(--mute);margin:0 0 16px}
+label{display:grid;gap:6px;font-weight:600;font-size:13px;margin-bottom:14px}
+input{width:100%;min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font:inherit;outline:none}
+input:focus{border-color:var(--pri);box-shadow:0 0 0 3px var(--pri50)}
+input[readonly]{background:var(--bg);color:var(--mute)}
+.btn{display:inline-flex;align-items:center;justify-content:center;width:100%;height:44px;border-radius:999px;border:1px solid var(--pri);background:var(--pri);color:#fff;font:600 14px var(--sans);cursor:pointer;text-decoration:none}
+.btn:hover{background:var(--pri2)}.btn[disabled]{opacity:.6;cursor:wait}
+.err{color:var(--bad);font-size:13.5px;min-height:20px;margin:2px 0 10px}
+.ok{color:var(--ok);font-weight:600}
+.pill{display:inline-block;padding:1px 9px;border-radius:999px;background:var(--pri50);color:var(--pri);font-weight:700;font-size:12px}
+.hint{font-weight:400;color:var(--mute);font-size:12px}
+.hidden{display:none!important}
+a{color:var(--pri)}
+</style>
+</head>
+<body>
+<main>
+  <section class="card" aria-live="polite">
+    <img src="/assets/clientory-logo.png" alt="Clientory">
+    <div id="status"><h1>Checking your invitation…</h1></div>
+
+    <form id="new-user" class="hidden" novalidate>
+      <label>Email <input id="email" readonly></label>
+      <label>Your full name <input id="full-name" autocomplete="name" maxlength="150" required></label>
+      <label>Choose a password <span class="hint">At least 12 characters.</span>
+        <input id="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+      <label>Type it again <input id="password2" type="password" autocomplete="new-password" required></label>
+      <p class="err" id="form-error" role="alert"></p>
+      <button class="btn" id="submit" type="submit">Create my account</button>
+    </form>
+
+    <div id="existing" class="hidden">
+      <p class="err" id="existing-error" role="alert"></p>
+      <button class="btn" id="join" type="button">Join the institute</button>
+    </div>
+  </section>
+</main>
+<script type="module">
+import { createCrmAuthClient } from '/auth-client.js';
+
+const $ = (id) => document.getElementById(id);
+const token = new URLSearchParams(location.hash.slice(1)).get('token') || '';
+const ROLE = { ADMIN: 'Admin', STAFF: 'Staff', VIEWER: 'Viewer (read only)' };
+
+function show(title, ...lines) {
+  const box = $('status');
+  box.replaceChildren();
+  const h = document.createElement('h1');
+  h.textContent = title;
+  box.append(h);
+  for (const line of lines) {
+    const p = document.createElement('p');
+    if (typeof line === 'string') p.textContent = line; else p.append(...line);
+    box.append(p);
+  }
+}
+function link(text, href) {
+  const a = document.createElement('a');
+  a.href = href;
+  a.textContent = text;
+  return a;
+}
+function pill(text) {
+  const s = document.createElement('span');
+  s.className = 'pill';
+  s.textContent = text;
+  return s;
+}
+async function post(url, body, fetcher = fetch) {
+  const res = await fetcher(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, status: res.status, data };
+}
+
+async function start() {
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(token)) {
+    show('This invitation link is not complete', 'Ask your admin to send the link again, and open it exactly as sent.');
+    return;
+  }
+  const v = await post('/api/auth/invitations/validate', { token });
+  if (!v.ok || !v.data.valid) {
+    show('This invitation has expired or was already used', 'Invitations work once and for 24 hours. Ask your admin for a new one.');
+    return;
+  }
+  const inv = v.data.invitation;
+  const role = ROLE[inv.role] || inv.role;
+
+  if (!inv.userExists) {
+    show('Join your team', ['You have been invited as ', pill(role), '. Set up your account to get started.']);
+    $('email').value = inv.email;
+    $('new-user').classList.remove('hidden');
+    $('full-name').focus();
+    return;
+  }
+
+  // Existing account: they must be signed in as the invited email to accept.
+  const auth = createCrmAuthClient();
+  const signedIn = await auth.refresh().catch(() => false);
+  const user = signedIn ? auth.getUser() : null;
+  if (!user || String(user.email).toLowerCase() !== inv.email) {
+    show('You already have an account',
+      ['You were invited as ', pill(role), ` with ${inv.email}.`],
+      ['Sign in to ', link('Clientory', '/app'), ' as that email first, then open this invitation link again.']);
+    return;
+  }
+  show('Join another institute', ['You are signed in as ', inv.email, '. Join as ', pill(role), '?']);
+  $('existing').classList.remove('hidden');
+  $('join').addEventListener('click', async () => {
+    $('join').disabled = true;
+    const r = await post('/api/auth/invitations/accept-existing', { token }, auth.authFetch);
+    if (r.ok) {
+      $('existing').classList.add('hidden');
+      show('You have joined', ['Sign out and sign in again at ', link('Clientory', '/app'), ' to choose the new institute.']);
+      history.replaceState(null, '', '/invite');
+    } else {
+      $('existing-error').textContent = r.data.error || 'Could not join. Ask your admin for a new invitation.';
+      $('join').disabled = false;
+    }
+  });
+}
+
+$('new-user').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('form-error');
+  const fullName = $('full-name').value.trim();
+  const password = $('password').value;
+  err.textContent = '';
+  if (fullName.length < 2) { err.textContent = 'Please enter your full name.'; return; }
+  if (password.length < 12) { err.textContent = 'The password must be at least 12 characters.'; return; }
+  if (password !== $('password2').value) { err.textContent = 'The two passwords do not match.'; return; }
+  $('submit').disabled = true;
+  const r = await post('/api/auth/invitations/accept', { token, fullName, password });
+  $('submit').disabled = false;
+  if (r.ok) {
+    $('new-user').classList.add('hidden');
+    show('Your account is ready', ['Sign in at ', link('Clientory', '/app'), ` with ${r.data.user?.email ?? 'your email'} and the password you chose.`]);
+    history.replaceState(null, '', '/invite');
+    return;
+  }
+  err.textContent = r.status === 429 ? 'Too many attempts. Please wait a few minutes and try again.' : (r.data.error || 'Could not create the account.');
+});
+
+start().catch(() => show('Something went wrong', 'Please reload the page or ask your admin for a new link.'));
+</script>
+</body>
+</html>

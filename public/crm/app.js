@@ -6,6 +6,9 @@ import { dashboardView } from './views/dashboard.js';
 import { feesView, receiptView } from './views/fees.js';
 import { leadDetailView, leadsView } from './views/leads.js';
 import { studentDetailView, studentsView } from './views/students.js';
+import { attendanceView } from './views/attendance.js';
+import { tasksView } from './views/tasks.js';
+import { teamView } from './views/team.js';
 
 /** Screens. `nav` marks which sidebar item lights up for hidden routes. */
 export const ROUTES = [
@@ -14,6 +17,9 @@ export const ROUTES = [
   { path: 'students', label: 'Students', icon: 'students', list: studentsView, detail: studentDetailView },
   { path: 'courses', label: 'Courses', icon: 'courses', list: coursesView },
   { path: 'fees', label: 'Fees', icon: 'fees', list: feesView },
+  { path: 'attendance', label: 'Attendance', icon: 'attendance', list: attendanceView },
+  { path: 'tasks', label: 'Tasks', icon: 'tasks', list: tasksView },
+  { path: 'team', label: 'Team', icon: 'team', list: teamView },
   { path: 'receipts', hidden: true, nav: 'fees', detail: receiptView },
 ];
 
