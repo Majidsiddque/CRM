@@ -91,6 +91,11 @@ BEGIN
 END
 $$;
 
+-- Handing a function to auth_executor needs auth_executor to hold CREATE on the
+-- schema (PostgreSQL 15+ no longer gives it to everyone). Grant it only for this
+-- migration; it is revoked again at the end of the file, in the same transaction.
+GRANT CREATE ON SCHEMA public TO auth_executor;
+
 -- Verified actor: returns the actor's institute and role, or raises 42501.
 CREATE OR REPLACE FUNCTION public.auth_team_actor(p_actor_session_id UUID, p_actor_user_id UUID)
 RETURNS TABLE (institute_id UUID, membership_id UUID, role VARCHAR(20))
@@ -294,3 +299,6 @@ $$;
 ALTER FUNCTION public.auth_update_member(UUID, UUID, UUID, TEXT, BOOLEAN) OWNER TO auth_executor;
 REVOKE ALL ON FUNCTION public.auth_update_member(UUID, UUID, UUID, TEXT, BOOLEAN) FROM PUBLIC, app_user;
 GRANT EXECUTE ON FUNCTION public.auth_update_member(UUID, UUID, UUID, TEXT, BOOLEAN) TO auth_app_user;
+
+-- Take back the temporary schema permission granted above.
+REVOKE CREATE ON SCHEMA public FROM auth_executor;
